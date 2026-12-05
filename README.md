@@ -10,102 +10,106 @@
 
 <div align="center">
 
-![buiild](https://github.com/atheius/putio-downloader/actions/workflows/main.yml/badge.svg) ![docker](https://img.shields.io/docker/v/atheius/putio-downloader) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+![build](https://github.com/atheius/putio-downloader/actions/workflows/ci.yml/badge.svg) ![docker](https://img.shields.io/docker/v/atheius/putio-downloader) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 </div>
 
-**Put.io File Downloader** is an API that can receive file callbacks (webhooks) from [Put.io](https://put.io) and download them to a local directory.
+A small service that receives file callbacks (webhooks) from [put.io](https://put.io) and downloads the finished transfers to a local directory. It can also check put.io on a schedule.
 
-To receive file callbacks from Put.io, configure the URL here: https://app.put.io/settings/callback-url
-
-The API can receive multiple file callbacks simultaneously, but downloads are queued and retrieved one at a time.
-
-See below for a flow of how the API works:
+Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into `DOWNLOAD_DIR/.incomplete` and moved into `DOWNLOAD_DIR` only once it is complete, so media scanners (Sonarr, Plex, …) never see partial files.
 
 ```mermaid
 flowchart TD
-    A("New file(s) added in Put.io") -->|Callback via POST request| B
-    B[Receive callback on /file endpoint] --> C
-    C[Queue download] --> D
-    D["Download and unzip file(s)"] -->|Request zip| A
-    D --> E
-    E-->|Delete file| A
-    E["Delete remote file (optional)"] --> F(Done)
+    A("Transfer finishes on put.io") -->|POST /file callback| B
+    S("DOWNLOAD_SCHEDULE (optional)") -->|items not yet downloaded| B
+    B[Queue item] --> C
+    C["Download file(s) to .incomplete"] --> D
+    D[Move into DOWNLOAD_DIR] --> E
+    E["Delete from put.io (optional)"] --> F(Done)
 ```
 
-## Getting Started
+## API
 
-Create a .env file in the root of the project like the following:
+| Method | Path           | Auth | Description                                                          |
+| ------ | -------------- | ---- | -------------------------------------------------------------------- |
+| GET    | `/`            | –    | Returns `Put.io downloader API`                                      |
+| GET    | `/healthcheck` | –    | Liveness check, returns `{"ok":true}`                                |
+| POST   | `/file`        | ✔    | Queues a download. Body `file_id=<id>` (form) or `{"file_id": <id>}` |
+
+`POST /file` replies `{"received":true}` immediately. An item that is already queued, or already present in `DOWNLOAD_DIR`, is skipped. A missing or invalid `file_id` returns `400`.
+
+## Configuration
+
+Set these as environment variables (see [`.env.example`](.env.example)). Invalid values stop the app at startup with a list of every problem.
+
+| Variable                             | Default      | Description                                                                            |
+| ------------------------------------ | ------------ | -------------------------------------------------------------------------------------- |
+| `PUTIO_TOKEN`                        | _(required)_ | put.io OAuth token                                                                     |
+| `DOWNLOAD_DIR`                       | `./download` | Where finished downloads go (`/download` in Docker)                                    |
+| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`      | Delete the item from put.io once it has downloaded                                     |
+| `DOWNLOAD_SCHEDULE`                  | _(off)_      | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *` |
+| `API_TOKEN`                          | _(off)_      | Token required on `/file` (32+ characters). Strongly recommended                       |
+| `PORT`                               | `3000`       | HTTP port                                                                              |
+| `LOG_LEVEL`                          | `info`       | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                         |
+
+### put.io callback
+
+Set the callback URL at https://app.put.io/settings/callback-url. put.io can't send headers, so pass the token in the query string:
+
+```
+https://your-host/file?token=<API_TOKEN>
+```
+
+Generate a token with `openssl rand -hex 32`. Other clients can send `Authorization: Bearer <token>` instead. The token is redacted from logs, but it is sent in clear text over plain HTTP: expose the service through a reverse proxy with TLS.
+
+Test a callback by hand:
 
 ```sh
-# Put.io access token
-ACCESS_TOKEN=XXXXXXXX
-# Processing directory for in-progress downloads
-PROCESSING_DIR=./processing
-# Location for downloaded files
-DOWNLOAD_DIR=./download
-# Specify whether files should be deleted after download
-DELETE_REMOTE_FILES_AFTER_DOWNLOAD=true
+curl -X POST "localhost:3000/file?token=$API_TOKEN" -d "file_id=<the-file-id>"
 ```
 
-### Download Schedule
+## Run locally
 
-You can enable a download schedule with a cron e.g.
+Requires Node.js 24 or later (TypeScript runs natively, there is no build step) and pnpm.
 
 ```sh
-DOWNLOAD_SCHEDULE_ENABLED=true
-# Download files at 7am every day...
-DOWNLOAD_SCHEDULE_CRON=0 7 * * *
-```
-
-## Install
-
-```
 pnpm install
+cp .env.example .env   # then edit it
+pnpm dev
 ```
 
-## Development
-
-Use the following to run the development server:
-
-```sh
-pnpm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
-
-You can test a file callback using curl e.g.
-
-```sh
-curl -X POST localhost:3000/file \
--H "Content-Type: application/x-www-form-urlencoded" \
--d "file_id=<the-file-id>"
-```
-
-## Test
-
-```sh
-pnpm run test
-```
+Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`.
 
 ## Docker
 
-To build and run the Docker container:
+Images are published for `linux/amd64` and `linux/arm64`, with SBOM and provenance attestations. The container runs as UID 1000 and downloads to `/download`, so mount a directory that UID 1000 can write to. Pin to the major version so you only get compatible updates:
 
 ```sh
-# Build the container
-docker build -t putio-downloader .
-
-# Create a folder to mount as a volume for downloads
-mkdir data
-chmod 755 data
-
-# Run the container
-docker run \
---volume ${PWD}/data:/data \
---env ACCESS_TOKEN="token" \
---env PROCESSING_DIR="/data/processing" \
---env DOWNLOAD_DIR="/data/download" \
--p 3000:3000 \
-putio-downloader:latest
+mkdir -p download
+docker run -d --name putio-downloader \
+  --env-file .env \
+  --volume "$PWD/download:/download" \
+  -p 3000:3000 \
+  --restart unless-stopped \
+  atheius/putio-downloader:3
 ```
+
+Or build and run with Docker Compose:
+
+```sh
+docker compose up -d --build
+```
+
+## Upgrading from v2
+
+v3 is a TypeScript rewrite with a few breaking changes:
+
+- **Renamed variables.** `ACCESS_TOKEN` is now `PUTIO_TOKEN`. `DOWNLOAD_SCHEDULE_ENABLED` and `DOWNLOAD_SCHEDULE_CRON` are replaced by one `DOWNLOAD_SCHEDULE` (unset = off). The old names stop the app with a hint.
+- **No `PROCESSING_DIR`.** In-progress downloads are staged in `DOWNLOAD_DIR/.incomplete`, which is emptied at startup. The variable is ignored with a warning.
+- **Direct downloads.** Files are downloaded as they are on put.io instead of through a put.io zip, so there is no zip-creation wait.
+- **Scheduled runs skip existing items.** Root items already in `DOWNLOAD_DIR` are not downloaded again.
+- **Optional callback token.** Set `API_TOKEN` and add `?token=…` to the put.io callback URL.
+- **Docker:** the volume is now `/download` (previously whatever `DOWNLOAD_DIR` pointed at), the container runs as UID 1000, and tags are `3`, `3.x`, `3.x.y` and `latest` (no `v` prefix).
+- **Strict configuration.** Invalid values stop the app at startup instead of falling back to defaults. `NODE_ENV` is no longer used.
+- **Logs** are JSON (pipe through `pino-pretty` if you want them human-readable).
+- **Node.js 24+** is required when running outside Docker.
