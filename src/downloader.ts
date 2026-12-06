@@ -1,5 +1,5 @@
 import { access, mkdir, rename, rm, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import type { FastifyBaseLogger } from 'fastify'
 import type { Putio, PutioFile } from './putio.ts'
 
@@ -68,6 +68,8 @@ export function createDownloader(
 ): Downloader {
   const pending = new Set<number>()
   let queue = Promise.resolve()
+  /** Where an item ends up; existing items count as downloaded. */
+  const targetFor = (name: string) => join(downloadDir, safeName(name))
 
   async function fetchItem(file: PutioFile, dest: string): Promise<void> {
     if (!file.isFolder) return putio.download(file.id, dest)
@@ -82,12 +84,9 @@ export function createDownloader(
     const file = await putio.getFile(id)
     const name = safeName(file.name)
     const itemLog = log.child({ fileId: id, name })
-    const target = join(downloadDir, name)
+    const target = targetFor(file.name)
     const staging = join(incompleteDir, name)
-    if (resolve(target) === resolve(incompleteDir)) {
-      itemLog.warn('Name clashes with the staging directory, skipping')
-      return
-    }
+    // Also covers a name that resolves to the staging dir, which always exists.
     if (await exists(target)) {
       itemLog.info('Already downloaded, skipping')
       return
@@ -130,9 +129,8 @@ export function createDownloader(
     async syncRoot() {
       try {
         for (const file of await putio.listFiles(0)) {
-          if (pending.has(file.id)) continue
-          if (await exists(join(downloadDir, safeName(file.name)))) continue
-          enqueue(file.id)
+          // Pre-checked here to avoid a put.io call per downloaded item each run.
+          if (!(await exists(targetFor(file.name)))) enqueue(file.id)
         }
       } catch (err) {
         log.error({ err }, 'Failed to list put.io files')

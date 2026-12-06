@@ -62,15 +62,9 @@ export function createPutio(
     signal,
   }: PutioOptions = {}
 ): Putio {
-  const signalFor = (timeout?: number) => {
-    const signals = signal ? [signal] : []
-    if (timeout) signals.push(AbortSignal.timeout(timeout))
-    return AbortSignal.any(signals)
-  }
-
   async function api(
     path: string,
-    form?: Record<string, string | number>
+    form?: Record<string, string>
   ): Promise<unknown> {
     let res: Response
     try {
@@ -80,12 +74,10 @@ export function createPutio(
           authorization: `Bearer ${token}`,
           accept: 'application/json',
         },
-        body: form
-          ? new URLSearchParams(
-              Object.entries(form).map(([k, v]) => [k, String(v)])
-            )
-          : undefined,
-        signal: signalFor(timeoutMs),
+        body: form && new URLSearchParams(form),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs),
       })
     } catch (err) {
       throw new PutioError(`put.io request failed: ${path}`, { cause: err })
@@ -116,7 +108,7 @@ export function createPutio(
         if (typeof cursor !== 'string' || !cursor) return files
         page = await api('/files/list/continue', {
           cursor,
-          per_page: PAGE_SIZE,
+          per_page: String(PAGE_SIZE),
         })
       }
     },
@@ -127,7 +119,8 @@ export function createPutio(
         throw new PutioError('No download URL in put.io response')
       }
       // The URL is pre-signed, so the API token is not sent to the file host.
-      const res = await fetch(url, { signal: signalFor() })
+      // No overall timeout (files are large); undici aborts a stalled body.
+      const res = await fetch(url, { signal })
       if (!res.ok || !res.body) {
         throw new PutioError(`Download responded ${String(res.status)}`)
       }
@@ -138,7 +131,7 @@ export function createPutio(
     },
 
     async deleteFile(id) {
-      await api('/files/delete', { file_ids: id })
+      await api('/files/delete', { file_ids: String(id) })
     },
   }
 }

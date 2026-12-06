@@ -8,7 +8,7 @@ import {
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, before, describe, it } from 'node:test'
+import { after, before, beforeEach, describe, it } from 'node:test'
 import { createPutio, PutioError } from '../src/putio.ts'
 
 interface Seen {
@@ -57,13 +57,12 @@ describe('putio client', () => {
   const client = (timeoutMs?: number) =>
     createPutio('secret', { baseUrl: `${base}/v2`, timeoutMs })
 
-  const reset = () => {
+  beforeEach(() => {
     seen.length = 0
     routes.clear()
-  }
+  })
 
   it('getFile sends the token and maps the file', async () => {
-    reset()
     routes.set(
       'GET /v2/files/5',
       json({ file: { id: 5, name: 'Show', file_type: 'FOLDER' } })
@@ -77,7 +76,6 @@ describe('putio client', () => {
   })
 
   it('listFiles follows the cursor across pages', async () => {
-    reset()
     routes.set(
       'GET /v2/files/list?parent_id=0&per_page=1000',
       json({
@@ -101,7 +99,6 @@ describe('putio client', () => {
   })
 
   it('download streams the file without sending the token to the file host', async () => {
-    reset()
     routes.set('GET /v2/files/9/url', json({ url: `${base}/dl/9` }))
     routes.set('GET /dl/9', (res) => res.end('file contents'))
     const dest = join(await mkdtemp(join(tmpdir(), 'putio-')), 'out')
@@ -112,14 +109,12 @@ describe('putio client', () => {
   })
 
   it('deleteFile posts a form body', async () => {
-    reset()
     routes.set('POST /v2/files/delete', json({ status: 'OK' }))
     await client().deleteFile(3)
     assert.equal(seen[0]?.body, 'file_ids=3')
   })
 
   it('throws PutioError on a non-2xx response', async () => {
-    reset()
     await assert.rejects(client().getFile(404), (err: Error) => {
       assert.ok(err instanceof PutioError)
       assert.match(err.message, /404/)
@@ -128,13 +123,11 @@ describe('putio client', () => {
   })
 
   it('throws PutioError on an unexpected response shape', async () => {
-    reset()
     routes.set('GET /v2/files/1', json({ file: { id: 'nope' } }))
     await assert.rejects(client().getFile(1), PutioError)
   })
 
   it('times out slow API calls', async () => {
-    reset()
     routes.set('GET /v2/files/2', (res) => setTimeout(() => res.end('{}'), 500))
     await assert.rejects(client(50).getFile(2), PutioError)
   })

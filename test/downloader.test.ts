@@ -62,12 +62,16 @@ describe('downloader', () => {
     await prepareDirs(dir, incomplete)
   })
 
-  const make = (putio: Putio, deleteAfterDownload = false) =>
+  const make = (
+    putio: Putio,
+    overrides: Partial<Parameters<typeof createDownloader>[1]> = {}
+  ) =>
     createDownloader(putio, {
       downloadDir: dir,
       incompleteDir: incomplete,
-      deleteAfterDownload,
+      deleteAfterDownload: false,
       log,
+      ...overrides,
     })
 
   it('downloads a single file into the download dir', async () => {
@@ -132,7 +136,7 @@ describe('downloader', () => {
   it('deletes from put.io only when enabled and the download succeeded', async () => {
     const { putio, calls, failing } = fakePutio([file(1, 'a'), file(2, 'b')])
     failing.add(2)
-    const downloader = make(putio, true)
+    const downloader = make(putio, { deleteAfterDownload: true })
     downloader.enqueue(1)
     downloader.enqueue(2)
     await downloader.idle()
@@ -142,7 +146,7 @@ describe('downloader', () => {
   it('skips an item that is already in the download dir', async () => {
     const { putio, calls } = fakePutio([file(1, 'a')])
     await writeFile(join(dir, 'a'), 'existing')
-    const downloader = make(putio, true)
+    const downloader = make(putio, { deleteAfterDownload: true })
     downloader.enqueue(1)
     await downloader.idle()
     assert.deepEqual(calls.download, [])
@@ -183,13 +187,7 @@ describe('downloader', () => {
     const { putio, calls } = fakePutio([file(1, 'a')])
     const controller = new AbortController()
     controller.abort()
-    const downloader = createDownloader(putio, {
-      downloadDir: dir,
-      incompleteDir: incomplete,
-      deleteAfterDownload: false,
-      log,
-      signal: controller.signal,
-    })
+    const downloader = make(putio, { signal: controller.signal })
     downloader.enqueue(1)
     await downloader.idle()
     assert.deepEqual(calls.download, [])
@@ -221,12 +219,7 @@ describe('downloader', () => {
     const incompleteDir = join(root, 'incomplete')
     await prepareDirs(downloadDir, incompleteDir)
     const { putio } = fakePutio([file(1, 'movie.mkv')])
-    const downloader = createDownloader(putio, {
-      downloadDir,
-      incompleteDir,
-      deleteAfterDownload: false,
-      log,
-    })
+    const downloader = make(putio, { downloadDir, incompleteDir })
     downloader.enqueue(1)
     await downloader.idle()
     assert.deepEqual(await readdir(downloadDir), ['movie.mkv'])

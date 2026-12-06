@@ -1,9 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { STATUS_CODES } from 'node:http'
 import Fastify, {
-  type FastifyReply,
   type FastifyRequest,
   type FastifyServerOptions,
+  type onRequestHookHandler,
 } from 'fastify'
 
 interface AppOptions {
@@ -12,11 +11,6 @@ interface AppOptions {
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest()
-
-const sendError = (reply: FastifyReply, statusCode: number, message: string) =>
-  reply
-    .code(statusCode)
-    .send({ statusCode, error: STATUS_CODES[statusCode], message })
 
 /** Request log serializer that keeps the callback token out of the logs. */
 export const serializeRequest = (req: FastifyRequest) => ({
@@ -54,41 +48,40 @@ export function buildApp(
   app.get('/healthcheck', { logLevel: 'silent' }, () => ({ ok: true }))
 
   // put.io callback, protected by the API token when one is configured.
-  void app.register((callback, _opts, done) => {
-    if (apiToken) {
-      const expected = sha256(apiToken)
-      callback.addHook('onRequest', (req, reply, next) => {
-        const token = presentedToken(req)
-        if (token && timingSafeEqual(sha256(token), expected)) {
-          next()
-          return
-        }
-        void sendError(
-          reply.header('www-authenticate', 'Bearer'),
-          401,
-          'Invalid or missing API token'
-        )
-      })
+  let checkToken: onRequestHookHandler | undefined
+  if (apiToken) {
+    const expected = sha256(apiToken)
+    checkToken = (req, reply, next) => {
+      const token = presentedToken(req)
+      if (token && timingSafeEqual(sha256(token), expected)) {
+        next()
+        return
+      }
+      // Fastify's error serializer gives the same body shape as other errors.
+      void reply
+        .code(401)
+        .header('www-authenticate', 'Bearer')
+        .send(new Error('Invalid or missing API token'))
     }
+  }
 
-    callback.post<{ Body: { file_id: number } }>(
-      '/file',
-      {
-        schema: {
-          body: {
-            type: 'object',
-            required: ['file_id'],
-            properties: { file_id: { type: 'integer', minimum: 1 } },
-          },
+  app.post<{ Body: { file_id: number } }>(
+    '/file',
+    {
+      ...(checkToken && { onRequest: checkToken }),
+      schema: {
+        body: {
+          type: 'object',
+          required: ['file_id'],
+          properties: { file_id: { type: 'integer', minimum: 1 } },
         },
       },
-      (req) => {
-        enqueue(req.body.file_id)
-        return { received: true }
-      }
-    )
-    done()
-  })
+    },
+    (req) => {
+      enqueue(req.body.file_id)
+      return { received: true }
+    }
+  )
 
   return app
 }
