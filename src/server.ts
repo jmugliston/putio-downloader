@@ -69,6 +69,11 @@ try {
     'Directories ready'
   )
   await app.listen({ host: '0.0.0.0', port: config.port })
+  // Queued items aren't kept across restarts, so catch up straight away.
+  if (syncJob) {
+    app.log.info('Running initial sync')
+    void syncJob.trigger()
+  }
 } catch (err) {
   app.log.fatal({ err }, 'Failed to start server')
   process.exit(1)
