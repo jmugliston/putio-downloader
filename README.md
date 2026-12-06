@@ -1,11 +1,7 @@
 # Put.io File Downloader
 
 <div align="center">
-    <img
-      src="https://github.com/atheius/putio-downloader/raw/HEAD/logo.jpeg"
-      width="150"
-      height="auto"
-    />
+    <img src="logo.svg" width="150" height="150" alt="putio-downloader logo" />
 </div>
 
 <div align="center">

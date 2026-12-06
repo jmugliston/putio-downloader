@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>putio-downloader</title>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56" fill="#0f172a"/>
+  <g fill="#f8fafc">
+    <rect x="84.5" y="39.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="39.5" width="15" height="15" rx="3.5"/>
+    <rect x="120.5" y="39.5" width="15" height="15" rx="3.5"/>
+    <rect x="138.5" y="39.5" width="15" height="15" rx="3.5"/>
+    <rect x="156.5" y="39.5" width="15" height="15" rx="3.5"/>
+    <rect x="174.5" y="39.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="57.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="57.5" width="15" height="15" rx="3.5"/>
+    <rect x="120.5" y="57.5" width="15" height="15" rx="3.5"/>
+    <rect x="138.5" y="57.5" width="15" height="15" rx="3.5"/>
+    <rect x="156.5" y="57.5" width="15" height="15" rx="3.5"/>
+    <rect x="174.5" y="57.5" width="15" height="15" rx="3.5"/>
+    <rect x="192.5" y="57.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="75.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="75.5" width="15" height="15" rx="3.5"/>
+    <rect x="174.5" y="75.5" width="15" height="15" rx="3.5"/>
+    <rect x="192.5" y="75.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="93.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="93.5" width="15" height="15" rx="3.5"/>
+    <rect x="174.5" y="93.5" width="15" height="15" rx="3.5"/>
+    <rect x="192.5" y="93.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="111.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="111.5" width="15" height="15" rx="3.5"/>
+    <rect x="120.5" y="111.5" width="15" height="15" rx="3.5"/>
+    <rect x="138.5" y="111.5" width="15" height="15" rx="3.5"/>
+    <rect x="156.5" y="111.5" width="15" height="15" rx="3.5"/>
+    <rect x="174.5" y="111.5" width="15" height="15" rx="3.5"/>
+    <rect x="192.5" y="111.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="129.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="129.5" width="15" height="15" rx="3.5"/>
+    <rect x="120.5" y="129.5" width="15" height="15" rx="3.5"/>
+    <rect x="138.5" y="129.5" width="15" height="15" rx="3.5"/>
+    <rect x="156.5" y="129.5" width="15" height="15" rx="3.5"/>
+    <rect x="174.5" y="129.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="147.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="147.5" width="15" height="15" rx="3.5"/>
+  </g>
+  <g fill="#fbbf24">
+    <rect x="48.5" y="165.5" width="15" height="15" rx="3.5"/>
+    <rect x="66.5" y="165.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="165.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="165.5" width="15" height="15" rx="3.5"/>
+    <rect x="120.5" y="165.5" width="15" height="15" rx="3.5"/>
+    <rect x="138.5" y="165.5" width="15" height="15" rx="3.5"/>
+    <rect x="66.5" y="183.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="183.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="183.5" width="15" height="15" rx="3.5"/>
+    <rect x="120.5" y="183.5" width="15" height="15" rx="3.5"/>
+    <rect x="84.5" y="201.5" width="15" height="15" rx="3.5"/>
+    <rect x="102.5" y="201.5" width="15" height="15" rx="3.5"/>
+  </g>
+</svg>
