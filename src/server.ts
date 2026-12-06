@@ -27,13 +27,13 @@ const downloader = createDownloader(
   createPutio(config.putioToken, { signal: shutdownController.signal }),
   {
     downloadDir: config.downloadDir,
+    incompleteDir: config.incompleteDir,
     deleteAfterDownload: config.deleteAfterDownload,
     log: app.log,
     signal: shutdownController.signal,
   }
 )
 
-for (const warning of config.warnings) app.log.warn(warning)
 if (!config.apiToken)
   app.log.warn('API_TOKEN is not set: the /file callback is unauthenticated')
 
@@ -62,8 +62,11 @@ process.on('unhandledRejection', (err) => {
 })
 
 try {
-  await prepareDirs(config.downloadDir)
-  app.log.info({ downloadDir: config.downloadDir }, 'Download directory ready')
+  await prepareDirs(config.downloadDir, config.incompleteDir)
+  app.log.info(
+    { downloadDir: config.downloadDir, incompleteDir: config.incompleteDir },
+    'Directories ready'
+  )
   await app.listen({ host: '0.0.0.0', port: config.port })
 } catch (err) {
   app.log.fatal({ err }, 'Failed to start server')

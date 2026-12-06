@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, it } from 'node:test'
 import Fastify from 'fastify'
-import {
-  createDownloader,
-  prepareDirs,
-  safeName,
-  stagingDir,
-} from '../src/downloader.ts'
+import { createDownloader, prepareDirs, safeName } from '../src/downloader.ts'
 import type { Putio, PutioFile } from '../src/putio.ts'
 
 const log = Fastify({ logger: { level: 'silent' } }).log
@@ -51,14 +53,22 @@ const file = (id: number, name: string, isFolder = false): PutioFile => ({
 })
 
 describe('downloader', () => {
+  // Default layout: the staging dir is DOWNLOAD_DIR/.incomplete.
   let dir = ''
+  let incomplete = ''
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'downloader-'))
-    await prepareDirs(dir)
+    incomplete = join(dir, '.incomplete')
+    await prepareDirs(dir, incomplete)
   })
 
   const make = (putio: Putio, deleteAfterDownload = false) =>
-    createDownloader(putio, { downloadDir: dir, deleteAfterDownload, log })
+    createDownloader(putio, {
+      downloadDir: dir,
+      incompleteDir: incomplete,
+      deleteAfterDownload,
+      log,
+    })
 
   it('downloads a single file into the download dir', async () => {
     const { putio, calls } = fakePutio([file(1, 'movie.mkv')])
@@ -69,7 +79,7 @@ describe('downloader', () => {
       await readFile(join(dir, 'movie.mkv'), 'utf8'),
       'contents of 1'
     )
-    assert.deepEqual(await readdir(stagingDir(dir)), [])
+    assert.deepEqual(await readdir(incomplete), [])
     assert.deepEqual(calls.deleted, [])
   })
 
@@ -116,7 +126,7 @@ describe('downloader', () => {
     downloader.enqueue(2)
     await downloader.idle()
     assert.deepEqual(await readdir(dir), ['.incomplete', 'ok.mkv'])
-    assert.deepEqual(await readdir(stagingDir(dir)), [])
+    assert.deepEqual(await readdir(incomplete), [])
   })
 
   it('deletes from put.io only when enabled and the download succeeded', async () => {
@@ -175,6 +185,7 @@ describe('downloader', () => {
     controller.abort()
     const downloader = createDownloader(putio, {
       downloadDir: dir,
+      incompleteDir: incomplete,
       deleteAfterDownload: false,
       log,
       signal: controller.signal,
@@ -182,6 +193,60 @@ describe('downloader', () => {
     downloader.enqueue(1)
     await downloader.idle()
     assert.deepEqual(calls.download, [])
+  })
+
+  it('never lets an item replace the staging dir', async () => {
+    const { putio, calls } = fakePutio([file(1, '.incomplete')])
+    const downloader = make(putio)
+    downloader.enqueue(1)
+    await downloader.idle()
+    assert.deepEqual(calls.download, [])
+  })
+
+  it('replaces leftovers from an interrupted attempt', async () => {
+    const { putio } = fakePutio([file(1, 'Show', true), file(2, 'e01')], {
+      1: [2],
+    })
+    await mkdir(join(incomplete, 'Show'))
+    await writeFile(join(incomplete, 'Show', 'stale.part'), 'old')
+    const downloader = make(putio)
+    downloader.enqueue(1)
+    await downloader.idle()
+    assert.deepEqual(await readdir(join(dir, 'Show')), ['e01'])
+  })
+
+  it('stages outside the download dir when INCOMPLETE_DIR is a sibling', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'downloader-'))
+    const downloadDir = join(root, 'download')
+    const incompleteDir = join(root, 'incomplete')
+    await prepareDirs(downloadDir, incompleteDir)
+    const { putio } = fakePutio([file(1, 'movie.mkv')])
+    const downloader = createDownloader(putio, {
+      downloadDir,
+      incompleteDir,
+      deleteAfterDownload: false,
+      log,
+    })
+    downloader.enqueue(1)
+    await downloader.idle()
+    assert.deepEqual(await readdir(downloadDir), ['movie.mkv'])
+    assert.deepEqual(await readdir(incompleteDir), [])
+  })
+})
+
+describe('prepareDirs', () => {
+  it('rejects directories on different filesystems', async (t) => {
+    const shm = await stat('/dev/shm').catch(() => undefined)
+    if (!shm || shm.dev === (await stat(tmpdir())).dev) {
+      t.skip('needs /dev/shm on a separate filesystem')
+      return
+    }
+    const downloadDir = await mkdtemp(join(tmpdir(), 'downloader-'))
+    const incompleteDir = await mkdtemp('/dev/shm/downloader-')
+    await assert.rejects(
+      prepareDirs(downloadDir, incompleteDir),
+      /must be on the same filesystem/
+    )
   })
 })
 
@@ -192,7 +257,6 @@ describe('safeName', () => {
     ['..', '_..'],
     ['.', '_.'],
     ['  ', '_'],
-    ['.incomplete', '_.incomplete'],
   ] as const) {
     it(`${JSON.stringify(input)} -> ${JSON.stringify(expected)}`, () => {
       assert.equal(safeName(input), expected)

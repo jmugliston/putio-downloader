@@ -1,8 +1,11 @@
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { Cron } from 'croner'
 
 export interface Config {
   putioToken: string
   downloadDir: string
+  /** Where items are staged until complete; on the same filesystem as downloadDir. */
+  incompleteDir: string
   deleteAfterDownload: boolean
   /** Cron expression for polling put.io, or undefined to rely on callbacks only. */
   downloadSchedule: string | undefined
@@ -10,8 +13,6 @@ export interface Config {
   apiToken: string | undefined
   port: number
   logLevel: string
-  /** Non-fatal problems to log once the logger exists. */
-  warnings: string[]
 }
 
 const LOG_LEVELS = [
@@ -29,6 +30,7 @@ const RENAMED: Record<string, string> = {
   ACCESS_TOKEN: 'PUTIO_TOKEN',
   DOWNLOAD_SCHEDULE_ENABLED: 'DOWNLOAD_SCHEDULE (unset to disable)',
   DOWNLOAD_SCHEDULE_CRON: 'DOWNLOAD_SCHEDULE',
+  PROCESSING_DIR: 'INCOMPLETE_DIR (on the same filesystem as DOWNLOAD_DIR)',
 }
 
 /** Parses and validates the environment, throwing one error that lists every problem. */
@@ -36,22 +38,22 @@ export function loadConfig(
   env: Record<string, string | undefined>
 ): Readonly<Config> {
   const errors: string[] = []
-  const warnings: string[] = []
   const read = (name: string, fallback = '') => env[name]?.trim() || fallback
 
   for (const [old, current] of Object.entries(RENAMED)) {
     if (read(old)) errors.push(`${old} has been replaced by ${current}`)
-  }
-  if (read('PROCESSING_DIR')) {
-    warnings.push(
-      'PROCESSING_DIR is no longer used: downloads are staged in DOWNLOAD_DIR/.incomplete'
-    )
   }
 
   const putioToken = read('PUTIO_TOKEN')
   if (!putioToken) errors.push('PUTIO_TOKEN is required')
 
   const downloadDir = read('DOWNLOAD_DIR', './download')
+  const incompleteDir = read('INCOMPLETE_DIR', join(downloadDir, '.incomplete'))
+  // The download dir must not be the staging dir or inside it.
+  const rel = relative(resolve(incompleteDir), resolve(downloadDir))
+  if (!rel.startsWith('..') && !isAbsolute(rel)) {
+    errors.push('INCOMPLETE_DIR must not be DOWNLOAD_DIR or contain it')
+  }
 
   const deleteAfter = read('DELETE_REMOTE_FILES_AFTER_DOWNLOAD', 'false')
   if (deleteAfter !== 'true' && deleteAfter !== 'false') {
@@ -90,11 +92,11 @@ export function loadConfig(
   return Object.freeze({
     putioToken,
     downloadDir,
+    incompleteDir,
     deleteAfterDownload: deleteAfter === 'true',
     downloadSchedule,
     apiToken,
     port,
     logLevel,
-    warnings,
   })
 }

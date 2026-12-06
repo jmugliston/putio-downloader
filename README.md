@@ -16,14 +16,14 @@
 
 A small service that receives file callbacks (webhooks) from [put.io](https://put.io) and downloads the finished transfers to a local directory. It can also check put.io on a schedule.
 
-Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into `DOWNLOAD_DIR/.incomplete` and moved into `DOWNLOAD_DIR` only once it is complete, so media scanners (Sonarr, Plex, …) never see partial files.
+Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into a staging directory (`INCOMPLETE_DIR`, by default `DOWNLOAD_DIR/.incomplete`) and moved into `DOWNLOAD_DIR` in one atomic step once it is complete, so other tools never see partial files.
 
 ```mermaid
 flowchart TD
     A("Transfer finishes on put.io") -->|POST /file callback| B
     S("DOWNLOAD_SCHEDULE (optional)") -->|items not yet downloaded| B
     B[Queue item] --> C
-    C["Download file(s) to .incomplete"] --> D
+    C["Download file(s) to INCOMPLETE_DIR"] --> D
     D[Move into DOWNLOAD_DIR] --> E
     E["Delete from put.io (optional)"] --> F(Done)
 ```
@@ -42,15 +42,16 @@ flowchart TD
 
 Set these as environment variables (see [`.env.example`](.env.example)). Invalid values stop the app at startup with a list of every problem.
 
-| Variable                             | Default      | Description                                                                            |
-| ------------------------------------ | ------------ | -------------------------------------------------------------------------------------- |
-| `PUTIO_TOKEN`                        | _(required)_ | put.io OAuth token                                                                     |
-| `DOWNLOAD_DIR`                       | `./download` | Where finished downloads go (`/download` in Docker)                                    |
-| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`      | Delete the item from put.io once it has downloaded                                     |
-| `DOWNLOAD_SCHEDULE`                  | _(off)_      | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *` |
-| `API_TOKEN`                          | _(off)_      | Token required on `/file` (32+ characters). Strongly recommended                       |
-| `PORT`                               | `3000`       | HTTP port                                                                              |
-| `LOG_LEVEL`                          | `info`       | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                         |
+| Variable                             | Default                    | Description                                                                                   |
+| ------------------------------------ | -------------------------- | --------------------------------------------------------------------------------------------- |
+| `PUTIO_TOKEN`                        | _(required)_               | put.io OAuth token                                                                            |
+| `DOWNLOAD_DIR`                       | `./download`               | Where finished downloads go (`/download` in Docker)                                           |
+| `INCOMPLETE_DIR`                     | `DOWNLOAD_DIR/.incomplete` | Staging directory for in-progress downloads. Must be on the same filesystem as `DOWNLOAD_DIR` |
+| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                            |
+| `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`        |
+| `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                              |
+| `PORT`                               | `3000`                     | HTTP port                                                                                     |
+| `LOG_LEVEL`                          | `info`                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                |
 
 ### put.io callback
 
@@ -67,6 +68,17 @@ Test a callback by hand:
 ```sh
 curl -X POST "localhost:3000/file?token=$API_TOKEN" -d "file_id=<the-file-id>"
 ```
+
+### Watched folders (FileBot, etc.)
+
+The default `.incomplete` folder is hidden, which is enough for tools that scan the download folder (Sonarr, Plex). A tool that _watches_ the folder, such as FileBot's watcher, still reacts to every write inside `.incomplete` and runs repeatedly while a download is in progress. Put the staging directory next to the download folder instead and watch only `DOWNLOAD_DIR`:
+
+```sh
+DOWNLOAD_DIR=/data/download
+INCOMPLETE_DIR=/data/incomplete
+```
+
+Both must be on the same filesystem so the final move is atomic; the app refuses to start otherwise. In Docker, mount their parent as one volume (`./data:/data`), not each directory separately. A partial item left by a crash is replaced when that item is downloaded again.
 
 ## Run locally
 
@@ -105,7 +117,7 @@ docker compose up -d --build
 v3 is a TypeScript rewrite with a few breaking changes:
 
 - **Renamed variables.** `ACCESS_TOKEN` is now `PUTIO_TOKEN`. `DOWNLOAD_SCHEDULE_ENABLED` and `DOWNLOAD_SCHEDULE_CRON` are replaced by one `DOWNLOAD_SCHEDULE` (unset = off). The old names stop the app with a hint.
-- **No `PROCESSING_DIR`.** In-progress downloads are staged in `DOWNLOAD_DIR/.incomplete`, which is emptied at startup. The variable is ignored with a warning.
+- **`PROCESSING_DIR` is now `INCOMPLETE_DIR`.** It defaults to `DOWNLOAD_DIR/.incomplete` and must be on the same filesystem as `DOWNLOAD_DIR` (finished items are moved, not copied). The old name stops the app with a hint.
 - **Direct downloads.** Files are downloaded as they are on put.io instead of through a put.io zip, so there is no zip-creation wait.
 - **Scheduled runs skip existing items.** Root items already in `DOWNLOAD_DIR` are not downloaded again.
 - **Optional callback token.** Set `API_TOKEN` and add `?token=…` to the put.io callback URL.

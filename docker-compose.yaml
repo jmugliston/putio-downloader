@@ -6,6 +6,9 @@ services:
       - .env
     environment:
       DOWNLOAD_DIR: /download
+      # With a folder watcher (e.g. FileBot), stage downloads outside the
+      # watched folder: mount ./data:/data instead and set
+      # DOWNLOAD_DIR: /data/download and INCOMPLETE_DIR: /data/incomplete
     volumes:
       # The host directory must be writable by UID 1000.
       - ./download:/download

@@ -9,26 +9,28 @@ describe('loadConfig', () => {
     assert.deepEqual(loadConfig({ PUTIO_TOKEN: 'abc' }), {
       putioToken: 'abc',
       downloadDir: './download',
+      incompleteDir: 'download/.incomplete',
       deleteAfterDownload: false,
       downloadSchedule: undefined,
       apiToken: undefined,
       port: 3000,
       logLevel: 'info',
-      warnings: [],
     })
   })
 
   it('reads every option', () => {
     const config = loadConfig({
       PUTIO_TOKEN: 'abc',
-      DOWNLOAD_DIR: '/data',
+      DOWNLOAD_DIR: '/data/download',
+      INCOMPLETE_DIR: '/data/incomplete',
       DELETE_REMOTE_FILES_AFTER_DOWNLOAD: 'true',
       DOWNLOAD_SCHEDULE: '*/5 * * * *',
       API_TOKEN: TOKEN,
       PORT: '8080',
       LOG_LEVEL: 'debug',
     })
-    assert.equal(config.downloadDir, '/data')
+    assert.equal(config.downloadDir, '/data/download')
+    assert.equal(config.incompleteDir, '/data/incomplete')
     assert.equal(config.deleteAfterDownload, true)
     assert.equal(config.downloadSchedule, '*/5 * * * *')
     assert.equal(config.apiToken, TOKEN)
@@ -86,9 +88,27 @@ describe('loadConfig', () => {
     )
   })
 
-  it('warns that PROCESSING_DIR is no longer used', () => {
-    const config = loadConfig({ PUTIO_TOKEN: 'abc', PROCESSING_DIR: '/tmp' })
-    assert.equal(config.warnings.length, 1)
-    assert.match(config.warnings[0] ?? '', /PROCESSING_DIR/)
+  for (const [label, incompleteDir] of [
+    ['is DOWNLOAD_DIR', '/data/download'],
+    ['contains DOWNLOAD_DIR', '/data'],
+  ] as const) {
+    it(`rejects an INCOMPLETE_DIR that ${label}`, () => {
+      assert.throws(
+        () =>
+          loadConfig({
+            PUTIO_TOKEN: 'abc',
+            DOWNLOAD_DIR: '/data/download',
+            INCOMPLETE_DIR: incompleteDir,
+          }),
+        /INCOMPLETE_DIR must not be DOWNLOAD_DIR or contain it/
+      )
+    })
+  }
+
+  it('points PROCESSING_DIR users at INCOMPLETE_DIR', () => {
+    assert.throws(
+      () => loadConfig({ PUTIO_TOKEN: 'abc', PROCESSING_DIR: '/tmp' }),
+      /PROCESSING_DIR has been replaced by INCOMPLETE_DIR/
+    )
   })
 })

@@ -1,5 +1,5 @@
-import { access, mkdir, rename, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, mkdir, rename, rm, stat } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import type { FastifyBaseLogger } from 'fastify'
 import type { Putio, PutioFile } from './putio.ts'
 
@@ -14,22 +14,19 @@ export interface Downloader {
 
 interface DownloaderOptions {
   downloadDir: string
+  /** Staging dir; items are moved from here into downloadDir once complete. */
+  incompleteDir: string
   deleteAfterDownload: boolean
   log: FastifyBaseLogger
   /** Once aborted, queued items are skipped (in-flight requests are aborted by the client). */
   signal?: AbortSignal
 }
 
-const STAGING = '.incomplete'
-
-/** Where items are downloaded before being moved, complete, into the download dir. */
-export const stagingDir = (downloadDir: string) => join(downloadDir, STAGING)
-
 /** Turns a put.io name into a single safe path segment (no traversal, no separators). */
 export function safeName(name: string): string {
   // eslint-disable-next-line no-control-regex
   const cleaned = name.replace(/[/\\\x00]/g, '_').trim()
-  return ['', '.', '..', STAGING].includes(cleaned) ? `_${cleaned}` : cleaned
+  return ['', '.', '..'].includes(cleaned) ? `_${cleaned}` : cleaned
 }
 
 const exists = (path: string) =>
@@ -38,15 +35,36 @@ const exists = (path: string) =>
     () => false
   )
 
-/** Creates the download dir and empties the staging dir left by a previous run. */
-export async function prepareDirs(downloadDir: string): Promise<void> {
-  await rm(stagingDir(downloadDir), { recursive: true, force: true })
-  await mkdir(stagingDir(downloadDir), { recursive: true })
+/**
+ * Creates both directories and checks they share a filesystem, so moving a
+ * finished item is a single atomic rename (no partial files ever visible).
+ */
+export async function prepareDirs(
+  downloadDir: string,
+  incompleteDir: string
+): Promise<void> {
+  await mkdir(downloadDir, { recursive: true })
+  await mkdir(incompleteDir, { recursive: true })
+  const [download, incomplete] = await Promise.all([
+    stat(downloadDir),
+    stat(incompleteDir),
+  ])
+  if (download.dev !== incomplete.dev) {
+    throw new Error(
+      `${incompleteDir} and ${downloadDir} must be on the same filesystem (in Docker, mount one parent directory)`
+    )
+  }
 }
 
 export function createDownloader(
   putio: Putio,
-  { downloadDir, deleteAfterDownload, log, signal }: DownloaderOptions
+  {
+    downloadDir,
+    incompleteDir,
+    deleteAfterDownload,
+    log,
+    signal,
+  }: DownloaderOptions
 ): Downloader {
   const pending = new Set<number>()
   let queue = Promise.resolve()
@@ -65,14 +83,19 @@ export function createDownloader(
     const name = safeName(file.name)
     const itemLog = log.child({ fileId: id, name })
     const target = join(downloadDir, name)
+    const staging = join(incompleteDir, name)
+    if (resolve(target) === resolve(incompleteDir)) {
+      itemLog.warn('Name clashes with the staging directory, skipping')
+      return
+    }
     if (await exists(target)) {
       itemLog.info('Already downloaded, skipping')
       return
     }
 
-    const staging = join(stagingDir(downloadDir), name)
     itemLog.info('Download started')
     try {
+      // Clears anything left by an earlier interrupted attempt.
       await rm(staging, { recursive: true, force: true })
       await fetchItem(file, staging)
       // Same filesystem, so the finished item appears in one atomic step.
