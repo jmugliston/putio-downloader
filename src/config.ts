@@ -15,6 +15,8 @@ export interface Config {
   apiToken: string | undefined
   port: number
   logLevel: string
+  /** File creation mask applied at startup, or undefined to keep the process default. */
+  umask: number | undefined
 }
 
 const LOG_LEVELS = [
@@ -96,6 +98,10 @@ export function loadConfig(
   if (!LOG_LEVELS.includes(logLevel))
     errors.push(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}`)
 
+  const umaskValue = read('UMASK') || undefined
+  if (umaskValue !== undefined && !/^[0-7]{3,4}$/.test(umaskValue))
+    errors.push('UMASK must be an octal value such as 002 or 022')
+
   if (errors.length)
     throw new Error(`Invalid configuration:\n  - ${errors.join('\n  - ')}`)
 
@@ -109,5 +115,6 @@ export function loadConfig(
     apiToken,
     port,
     logLevel,
+    umask: umaskValue === undefined ? undefined : parseInt(umaskValue, 8),
   })
 }

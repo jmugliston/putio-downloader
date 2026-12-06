@@ -15,6 +15,9 @@ services:
     ports:
       - 127.0.0.1:3000:3000
     restart: unless-stopped
+    # Run as another user to match the owner of your media folder
+    # (see "File ownership and permissions" in the README).
+    # user: "1000:1000"
     read_only: true
     cap_drop:
       - ALL

@@ -42,17 +42,18 @@ flowchart TD
 
 Set these as environment variables (see [`.env.example`](.env.example)). Invalid values stop the app at startup with a list of every problem.
 
-| Variable                             | Default                    | Description                                                                                                       |
-| ------------------------------------ | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `PUTIO_TOKEN`                        | _(required)_               | put.io OAuth token                                                                                                |
-| `DOWNLOAD_DIR`                       | `./download`               | Where finished downloads go (`/download` in Docker)                                                               |
-| `INCOMPLETE_DIR`                     | `DOWNLOAD_DIR/.incomplete` | Staging directory for in-progress downloads. Must be on the same filesystem as `DOWNLOAD_DIR`                     |
-| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                                                |
-| `DOWNLOAD_RETRIES`                   | `3`                        | Extra attempts after a failed download (`0`–`10`; `0` disables retries)                                           |
-| `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`. Also runs once at startup |
-| `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                                                  |
-| `PORT`                               | `3000`                     | HTTP port. In Docker, keep `3000` and change the host side of `-p` instead                                        |
-| `LOG_LEVEL`                          | `info`                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                    |
+| Variable                             | Default                    | Description                                                                                                        |
+| ------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `PUTIO_TOKEN`                        | _(required)_               | put.io OAuth token                                                                                                 |
+| `DOWNLOAD_DIR`                       | `./download`               | Where finished downloads go (`/download` in Docker)                                                                |
+| `INCOMPLETE_DIR`                     | `DOWNLOAD_DIR/.incomplete` | Staging directory for in-progress downloads. Must be on the same filesystem as `DOWNLOAD_DIR`                      |
+| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                                                 |
+| `DOWNLOAD_RETRIES`                   | `3`                        | Extra attempts after a failed download (`0`–`10`; `0` disables retries)                                            |
+| `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`. Also runs once at startup  |
+| `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                                                   |
+| `PORT`                               | `3000`                     | HTTP port. In Docker, keep `3000` and change the host side of `-p` instead                                         |
+| `LOG_LEVEL`                          | `info`                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                     |
+| `UMASK`                              | _(process default)_        | Octal file creation mask, e.g. `002` for group-writable files (see [permissions](#file-ownership-and-permissions)) |
 
 ### put.io callback
 
@@ -116,6 +117,18 @@ docker compose up -d --build
 The Compose file publishes the port on `127.0.0.1` only (put your reverse proxy in front of it) and runs the container read-only with all capabilities dropped.
 
 On shutdown (`SIGTERM`/`SIGINT`) the download in progress (or a retry waiting to run) is stopped and its partial files are removed. Queued items are not kept: re-send the callback, or set `DOWNLOAD_SCHEDULE`, which runs once at startup and picks them up again.
+
+### File ownership and permissions
+
+Files are created by the container's user, UID/GID `1000` by default. To match the owner of an existing media folder, run as that user instead; the mounted directory must be writable by it:
+
+```sh
+docker run --user 1001:1001 ...
+```
+
+or in Compose, `user: "1001:1001"`. `PUID`/`PGID` variables aren't supported: the container never starts as root, so it can't switch user itself.
+
+If other apps (Plex, Sonarr, Radarr) share a group with this user and need to move or delete the downloads, set `UMASK=002` so files and folders are created group-writable.
 
 ## Upgrading from v2
 

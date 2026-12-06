@@ -16,6 +16,7 @@ describe('loadConfig', () => {
       apiToken: undefined,
       port: 3000,
       logLevel: 'info',
+      umask: undefined,
     })
   })
 
@@ -30,6 +31,7 @@ describe('loadConfig', () => {
       PORT: '8080',
       LOG_LEVEL: 'debug',
       DOWNLOAD_RETRIES: '0',
+      UMASK: '002',
     })
     assert.equal(config.downloadDir, '/data/download')
     assert.equal(config.incompleteDir, '/data/incomplete')
@@ -39,6 +41,11 @@ describe('loadConfig', () => {
     assert.equal(config.port, 8080)
     assert.equal(config.logLevel, 'debug')
     assert.equal(config.downloadRetries, 0)
+    assert.equal(config.umask, 0o002)
+  })
+
+  it('accepts a four-digit UMASK', () => {
+    assert.equal(loadConfig({ PUTIO_TOKEN: 'abc', UMASK: '0027' }).umask, 0o027)
   })
 
   it('returns a frozen object', () => {
@@ -55,6 +62,7 @@ describe('loadConfig', () => {
           PORT: '0',
           LOG_LEVEL: 'loud',
           DOWNLOAD_RETRIES: '1.5',
+          UMASK: '999',
         }),
       (err: Error) => {
         for (const name of [
@@ -65,6 +73,7 @@ describe('loadConfig', () => {
           'PORT',
           'LOG_LEVEL',
           'DOWNLOAD_RETRIES',
+          'UMASK',
         ]) {
           assert.match(err.message, new RegExp(`- ${name}`))
         }

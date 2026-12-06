@@ -12,6 +12,9 @@ try {
   process.exit(1)
 }
 
+// Before any directory or file is created, so everything gets these permissions.
+if (config.umask !== undefined) process.umask(config.umask)
+
 const shutdownController = new AbortController()
 
 const app = buildApp((fileId) => downloader.enqueue(fileId), {
@@ -65,7 +68,11 @@ process.on('unhandledRejection', (err) => {
 try {
   await prepareDirs(config.downloadDir, config.incompleteDir)
   app.log.info(
-    { downloadDir: config.downloadDir, incompleteDir: config.incompleteDir },
+    {
+      downloadDir: config.downloadDir,
+      incompleteDir: config.incompleteDir,
+      umask: config.umask?.toString(8).padStart(3, '0'),
+    },
     'Directories ready'
   )
   await app.listen({ host: '0.0.0.0', port: config.port })
