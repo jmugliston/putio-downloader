@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, it } from 'node:test'
+import { crc32 } from 'node:zlib'
 import Fastify from 'fastify'
 import { createDownloader, prepareDirs, safeName } from '../src/downloader.ts'
 import { PutioError, type Putio, type PutioFile } from '../src/putio.ts'
@@ -34,6 +35,8 @@ function fakePutio(
   const failTimes = new Map<number, number>()
   /** Writes one byte too few. */
   const truncated = new Set<number>()
+  /** Writes the right number of bytes, but the wrong ones, this many more times. */
+  const corrupt = new Map<number, number>()
   /** File contents; defaults to `contents of <id>`. */
   const bodies = new Map<number, string>()
   const body = (id: number) => bodies.get(id) ?? `contents of ${String(id)}`
@@ -59,6 +62,12 @@ function fakePutio(
         await write(rest.slice(0, Math.floor(rest.length / 2)))
         throw new Error('connection reset')
       }
+      const bad = corrupt.get(id) ?? 0
+      if (bad > 0) {
+        corrupt.set(id, bad - 1)
+        await write('x'.repeat(rest.length))
+        return
+      }
       await write(truncated.has(id) ? rest.slice(0, -1) : rest)
     },
     deleteFile(id) {
@@ -66,19 +75,26 @@ function fakePutio(
       return Promise.resolve()
     },
   }
-  return { putio, calls, failing, failTimes, truncated, bodies }
+  return { putio, calls, failing, failTimes, truncated, corrupt, bodies }
 }
 
 const file = (
   id: number,
   name: string,
   isFolder = false,
-  size?: number
-): PutioFile => ({ id, name, isFolder, size })
+  size?: number,
+  checksum?: number
+): PutioFile => ({ id, name, isFolder, size, crc32: checksum })
 
 /** A file whose put.io size matches the fake's default contents. */
 const sized = (id: number, name: string) =>
   file(id, name, false, `contents of ${String(id)}`.length)
+
+/** A sized file whose put.io CRC32 also matches the fake's default contents. */
+const checked = (id: number, name: string) => {
+  const contents = `contents of ${String(id)}`
+  return file(id, name, false, contents.length, crc32(contents))
+}
 
 describe('downloader', () => {
   // Default layout: the staging dir is DOWNLOAD_DIR/.incomplete.
@@ -325,6 +341,38 @@ describe('downloader', () => {
     await downloader.idle()
     // The bad file is discarded, so the retry starts again from 0.
     assert.deepEqual(calls.offsets, [0, 0])
+    assert.deepEqual(calls.deleted, [])
+    assert.deepEqual(await readdir(dir), ['.incomplete'])
+    assert.deepEqual(await readdir(incomplete), [])
+  })
+
+  it('accepts a file whose CRC32 matches put.io', async () => {
+    const { putio, calls, failTimes } = fakePutio([checked(1, 'a')])
+    failTimes.set(1, 1)
+    const downloader = make(putio)
+    downloader.enqueue(1)
+    await downloader.idle()
+    // Checked over the whole file, including the resumed part.
+    assert.deepEqual(calls.offsets, [0, 6])
+    assert.equal(await readFile(join(dir, 'a'), 'utf8'), 'contents of 1')
+  })
+
+  it('re-downloads a file whose CRC32 does not match', async () => {
+    const { putio, calls, corrupt } = fakePutio([checked(1, 'a')])
+    corrupt.set(1, 1)
+    const downloader = make(putio)
+    downloader.enqueue(1)
+    await downloader.idle()
+    assert.deepEqual(calls.offsets, [0, 0])
+    assert.equal(await readFile(join(dir, 'a'), 'utf8'), 'contents of 1')
+  })
+
+  it('never moves a corrupted file into place', async () => {
+    const { putio, calls, corrupt } = fakePutio([checked(1, 'a')])
+    corrupt.set(1, 9)
+    const downloader = make(putio, { deleteAfterDownload: true })
+    downloader.enqueue(1)
+    await downloader.idle()
     assert.deepEqual(calls.deleted, [])
     assert.deepEqual(await readdir(dir), ['.incomplete'])
     assert.deepEqual(await readdir(incomplete), [])

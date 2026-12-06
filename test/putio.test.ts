@@ -74,6 +74,7 @@ describe('putio client', () => {
       name: 'Show',
       isFolder: true,
       size: undefined,
+      crc32: undefined,
     })
     assert.equal(seen[0]?.authorization, 'Bearer secret')
   })
@@ -84,6 +85,21 @@ describe('putio client', () => {
       json({ file: { id: 6, name: 'a.mkv', file_type: 'VIDEO', size: 1234 } })
     )
     assert.equal((await client().getFile(6)).size, 1234)
+  })
+
+  it('maps the CRC32 checksum from hex, ignoring anything else', async () => {
+    routes.set(
+      'GET /v2/files/7',
+      json({
+        file: { id: 7, name: 'a', file_type: 'VIDEO', crc32: '0a1b2c3d' },
+      })
+    )
+    routes.set(
+      'GET /v2/files/8',
+      json({ file: { id: 8, name: 'b', file_type: 'VIDEO', crc32: 'nope' } })
+    )
+    assert.equal((await client().getFile(7)).crc32, 0x0a1b2c3d)
+    assert.equal((await client().getFile(8)).crc32, undefined)
   })
 
   it('listFiles follows the cursor across pages', async () => {

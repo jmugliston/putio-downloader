@@ -29,6 +29,8 @@ export interface PutioFile {
   isFolder: boolean
   /** Size in bytes, if put.io reported one. */
   size: number | undefined
+  /** CRC32 checksum of the contents, if put.io reported one. */
+  crc32: number | undefined
 }
 
 export interface Putio {
@@ -59,6 +61,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const field = (value: unknown, key: string): unknown =>
   isRecord(value) ? value[key] : undefined
 
+/** put.io reports CRC32 as a hex string. */
+function parseCrc32(value: unknown): number | undefined {
+  return typeof value === 'string' && /^[0-9a-f]{1,8}$/i.test(value)
+    ? parseInt(value, 16)
+    : undefined
+}
+
 function toFile(value: unknown): PutioFile {
   if (
     isRecord(value) &&
@@ -73,6 +82,7 @@ function toFile(value: unknown): PutioFile {
         typeof value.size === 'number' && value.size >= 0
           ? value.size
           : undefined,
+      crc32: parseCrc32(value.crc32),
     }
   }
   throw new PutioError('Unexpected file in put.io response')

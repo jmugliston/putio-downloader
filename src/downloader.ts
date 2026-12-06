@@ -1,6 +1,8 @@
+import { createReadStream } from 'node:fs'
 import { access, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { crc32 } from 'node:zlib'
 import type { FastifyBaseLogger } from 'fastify'
 import { isPermanent, type Putio, type PutioFile } from './putio.ts'
 
@@ -34,6 +36,8 @@ export function safeName(name: string): string {
   return ['', '.', '..'].includes(cleaned) ? `_${cleaned}` : cleaned
 }
 
+const hex = (crc: number) => crc.toString(16).padStart(8, '0')
+
 const exists = (path: string) =>
   access(path).then(
     () => true,
@@ -46,6 +50,15 @@ const sizeOf = (path: string) =>
     (s) => s.size,
     () => undefined
   )
+
+/** CRC32 of a file's contents, read in chunks (covers resumed files too). */
+async function crc32Of(path: string): Promise<number> {
+  let crc = 0
+  for await (const chunk of createReadStream(path)) {
+    crc = crc32(chunk as Buffer, crc)
+  }
+  return crc
+}
 
 const defaultRetryDelay = (attempt: number) => 30_000 * 4 ** attempt
 
@@ -109,13 +122,23 @@ export function createDownloader(
     if (have > 0) log.debug({ fileId: file.id, offset: have }, 'Resuming')
     await putio.download(file.id, dest, have)
 
-    // Guards against a truncated body reaching the download dir.
+    // Guards against a truncated or corrupted file reaching the download dir.
+    // A bad file is removed, so the next attempt starts it from scratch.
     const got = (await sizeOf(dest)) ?? 0
     if (expected !== undefined && got !== expected) {
       await rm(dest, { force: true })
       throw new Error(
         `Size mismatch for ${file.name}: expected ${String(expected)} bytes, got ${String(got)}`
       )
+    }
+    if (file.crc32 !== undefined) {
+      const actual = await crc32Of(dest)
+      if (actual !== file.crc32) {
+        await rm(dest, { force: true })
+        throw new Error(
+          `Checksum mismatch for ${file.name}: expected CRC32 ${hex(file.crc32)}, got ${hex(actual)}`
+        )
+      }
     }
   }
 
