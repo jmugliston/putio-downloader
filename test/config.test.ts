@@ -11,6 +11,7 @@ describe('loadConfig', () => {
       downloadDir: './download',
       incompleteDir: 'download/.incomplete',
       deleteAfterDownload: false,
+      downloadRetries: 3,
       downloadSchedule: undefined,
       apiToken: undefined,
       port: 3000,
@@ -28,6 +29,7 @@ describe('loadConfig', () => {
       API_TOKEN: TOKEN,
       PORT: '8080',
       LOG_LEVEL: 'debug',
+      DOWNLOAD_RETRIES: '0',
     })
     assert.equal(config.downloadDir, '/data/download')
     assert.equal(config.incompleteDir, '/data/incomplete')
@@ -36,6 +38,7 @@ describe('loadConfig', () => {
     assert.equal(config.apiToken, TOKEN)
     assert.equal(config.port, 8080)
     assert.equal(config.logLevel, 'debug')
+    assert.equal(config.downloadRetries, 0)
   })
 
   it('returns a frozen object', () => {
@@ -51,6 +54,7 @@ describe('loadConfig', () => {
           API_TOKEN: 'short',
           PORT: '0',
           LOG_LEVEL: 'loud',
+          DOWNLOAD_RETRIES: '1.5',
         }),
       (err: Error) => {
         for (const name of [
@@ -60,6 +64,7 @@ describe('loadConfig', () => {
           'API_TOKEN',
           'PORT',
           'LOG_LEVEL',
+          'DOWNLOAD_RETRIES',
         ]) {
           assert.match(err.message, new RegExp(`- ${name}`))
         }

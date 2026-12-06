@@ -7,6 +7,8 @@ export interface Config {
   /** Where items are staged until complete; on the same filesystem as downloadDir. */
   incompleteDir: string
   deleteAfterDownload: boolean
+  /** Extra attempts after a failed download (0 = no retries). */
+  downloadRetries: number
   /** Cron expression for polling put.io, or undefined to rely on callbacks only. */
   downloadSchedule: string | undefined
   /** Token required on the callback route, or undefined to leave it open. */
@@ -60,6 +62,14 @@ export function loadConfig(
     errors.push('DELETE_REMOTE_FILES_AFTER_DOWNLOAD must be "true" or "false"')
   }
 
+  const downloadRetries = Number(read('DOWNLOAD_RETRIES', '3'))
+  if (
+    !Number.isInteger(downloadRetries) ||
+    downloadRetries < 0 ||
+    downloadRetries > 10
+  )
+    errors.push('DOWNLOAD_RETRIES must be a whole number from 0 to 10')
+
   const downloadSchedule = read('DOWNLOAD_SCHEDULE') || undefined
   if (downloadSchedule) {
     try {
@@ -94,6 +104,7 @@ export function loadConfig(
     downloadDir,
     incompleteDir,
     deleteAfterDownload: deleteAfter === 'true',
+    downloadRetries,
     downloadSchedule,
     apiToken,
     port,

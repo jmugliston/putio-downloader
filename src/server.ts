@@ -29,6 +29,7 @@ const downloader = createDownloader(
     downloadDir: config.downloadDir,
     incompleteDir: config.incompleteDir,
     deleteAfterDownload: config.deleteAfterDownload,
+    retries: config.downloadRetries,
     log: app.log,
     signal: shutdownController.signal,
   }

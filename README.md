@@ -14,7 +14,7 @@ A small service that receives file callbacks (webhooks) from [put.io](https://pu
 
 Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into a staging directory (`INCOMPLETE_DIR`, by default `DOWNLOAD_DIR/.incomplete`) and moved into `DOWNLOAD_DIR` in one atomic step once it is complete, so other tools never see partial files.
 
-Each file's size is checked against put.io before the item is moved into place, so a truncated download is never treated as finished.
+A failed download is retried with backoff (30 s, 2 min, 8 min by default), resuming partly downloaded files rather than starting again. Each file's size is checked against put.io before the item is moved into place, so a truncated download is never treated as finished.
 
 ```mermaid
 flowchart TD
@@ -48,6 +48,7 @@ Set these as environment variables (see [`.env.example`](.env.example)). Invalid
 | `DOWNLOAD_DIR`                       | `./download`               | Where finished downloads go (`/download` in Docker)                                           |
 | `INCOMPLETE_DIR`                     | `DOWNLOAD_DIR/.incomplete` | Staging directory for in-progress downloads. Must be on the same filesystem as `DOWNLOAD_DIR` |
 | `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                            |
+| `DOWNLOAD_RETRIES`                   | `3`                        | Extra attempts after a failed download (`0`–`10`; `0` disables retries)                       |
 | `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`        |
 | `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                              |
 | `PORT`                               | `3000`                     | HTTP port. In Docker, keep `3000` and change the host side of `-p` instead                    |
@@ -114,7 +115,7 @@ docker compose up -d --build
 
 The Compose file publishes the port on `127.0.0.1` only (put your reverse proxy in front of it) and runs the container read-only with all capabilities dropped.
 
-On shutdown (`SIGTERM`/`SIGINT`) the download in progress is stopped and its partial files are removed. Queued items are not kept, so re-send the callback (or let `DOWNLOAD_SCHEDULE` pick them up).
+On shutdown (`SIGTERM`/`SIGINT`) the download in progress (or a retry waiting to run) is stopped and its partial files are removed. Queued items are not kept, so re-send the callback (or let `DOWNLOAD_SCHEDULE` pick them up).
 
 ## Upgrading from v2
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import {
   createServer,
   type IncomingMessage,
@@ -9,12 +9,13 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, describe, it } from 'node:test'
-import { createPutio, PutioError } from '../src/putio.ts'
+import { createPutio, isPermanent, PutioError } from '../src/putio.ts'
 
 interface Seen {
   method: string
   url: string
   authorization: string | undefined
+  range: string | undefined
   body: string
 }
 
@@ -40,6 +41,7 @@ describe('putio client', () => {
         method: req.method ?? '',
         url: req.url ?? '',
         authorization: req.headers.authorization,
+        range: req.headers.range,
         body,
       })
       const route = routes.get(`${req.method ?? ''} ${req.url ?? ''}`)
@@ -117,6 +119,42 @@ describe('putio client', () => {
     assert.equal(seen[1].authorization, undefined)
   })
 
+  describe('download with an offset', () => {
+    const partial = async () => {
+      const dest = join(await mkdtemp(join(tmpdir(), 'putio-')), 'out')
+      await writeFile(dest, 'file ')
+      routes.set('GET /v2/files/9/url', json({ url: `${base}/dl/9` }))
+      return dest
+    }
+
+    it('appends when the host resumes from the offset', async () => {
+      const dest = await partial()
+      routes.set('GET /dl/9', (res) => {
+        res.writeHead(206, { 'content-range': 'bytes 5-12/13' })
+        res.end('contents')
+      })
+      await client().download(9, dest, 5)
+      assert.equal(seen[1]?.range, 'bytes=5-')
+      assert.equal(await readFile(dest, 'utf8'), 'file contents')
+    })
+
+    it('rewrites the file when the host ignores the range', async () => {
+      const dest = await partial()
+      routes.set('GET /dl/9', (res) => res.end('file contents'))
+      await client().download(9, dest, 5)
+      assert.equal(await readFile(dest, 'utf8'), 'file contents')
+    })
+
+    it('rejects a 206 that starts somewhere else', async () => {
+      const dest = await partial()
+      routes.set('GET /dl/9', (res) => {
+        res.writeHead(206, { 'content-range': 'bytes 0-12/13' })
+        res.end('file contents')
+      })
+      await assert.rejects(client().download(9, dest, 5), PutioError)
+    })
+  })
+
   it('deleteFile posts a form body', async () => {
     routes.set('POST /v2/files/delete', json({ status: 'OK' }))
     await client().deleteFile(3)
@@ -127,6 +165,8 @@ describe('putio client', () => {
     await assert.rejects(client().getFile(404), (err: Error) => {
       assert.ok(err instanceof PutioError)
       assert.match(err.message, /404/)
+      assert.equal(err.status, 404)
+      assert.ok(isPermanent(err))
       return true
     })
   })
@@ -134,6 +174,14 @@ describe('putio client', () => {
   it('throws PutioError on an unexpected response shape', async () => {
     routes.set('GET /v2/files/1', json({ file: { id: 'nope' } }))
     await assert.rejects(client().getFile(1), PutioError)
+  })
+
+  it('treats server errors, timeouts and rate limits as transient', () => {
+    for (const status of [500, 503, 408, 429]) {
+      assert.equal(isPermanent(new PutioError('x', { status })), false)
+    }
+    assert.equal(isPermanent(new PutioError('no status')), false)
+    assert.equal(isPermanent(new Error('fs')), false)
   })
 
   it('times out slow API calls', async () => {

@@ -1,7 +1,8 @@
 import { access, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { FastifyBaseLogger } from 'fastify'
-import type { Putio, PutioFile } from './putio.ts'
+import { isPermanent, type Putio, type PutioFile } from './putio.ts'
 
 export interface Downloader {
   /** Queues a put.io item; returns false if it is already queued. */
@@ -17,6 +18,10 @@ interface DownloaderOptions {
   /** Staging dir; items are moved from here into downloadDir once complete. */
   incompleteDir: string
   deleteAfterDownload: boolean
+  /** Extra attempts after a failed download; partial files are resumed. */
+  retries: number
+  /** Wait before retry number `attempt` (0-based): 30s, 2m, 8m, ... by default. */
+  retryDelayMs?: (attempt: number) => number
   log: FastifyBaseLogger
   /** Once aborted, queued items are skipped (in-flight requests are aborted by the client). */
   signal?: AbortSignal
@@ -34,6 +39,15 @@ const exists = (path: string) =>
     () => true,
     () => false
   )
+
+/** Size of a file, or undefined if it doesn't exist. */
+const sizeOf = (path: string) =>
+  stat(path).then(
+    (s) => s.size,
+    () => undefined
+  )
+
+const defaultRetryDelay = (attempt: number) => 30_000 * 4 ** attempt
 
 /**
  * Creates both directories and checks they share a filesystem, so moving a
@@ -62,6 +76,8 @@ export function createDownloader(
     downloadDir,
     incompleteDir,
     deleteAfterDownload,
+    retries,
+    retryDelayMs = defaultRetryDelay,
     log,
     signal,
   }: DownloaderOptions
@@ -71,27 +87,65 @@ export function createDownloader(
   /** Where an item ends up; existing items count as downloaded. */
   const targetFor = (name: string) => join(downloadDir, safeName(name))
 
+  /** Downloads into `dest`, resuming whatever an earlier attempt left there. */
   async function fetchItem(file: PutioFile, dest: string): Promise<void> {
-    if (!file.isFolder) {
-      await putio.download(file.id, dest)
-      // Guards against a truncated body reaching the download dir.
-      const got = (await stat(dest)).size
-      if (file.size !== undefined && got !== file.size) {
-        throw new Error(
-          `Size mismatch for ${file.name}: expected ${String(file.size)} bytes, got ${String(got)}`
-        )
+    if (file.isFolder) {
+      await mkdir(dest, { recursive: true })
+      for (const child of await putio.listFiles(file.id)) {
+        await fetchItem(child, join(dest, safeName(child.name)))
       }
       return
     }
-    await mkdir(dest)
-    for (const child of await putio.listFiles(file.id)) {
-      await fetchItem(child, join(dest, safeName(child.name)))
+
+    const expected = file.size
+    const existing = await sizeOf(dest)
+    if (existing !== undefined && existing === expected) return
+    let have = existing ?? 0
+    // Without a known size (or with too much data) a partial can't be trusted.
+    if (expected === undefined || have > expected) {
+      await rm(dest, { force: true })
+      have = 0
+    }
+    if (have > 0) log.debug({ fileId: file.id, offset: have }, 'Resuming')
+    await putio.download(file.id, dest, have)
+
+    // Guards against a truncated body reaching the download dir.
+    const got = (await sizeOf(dest)) ?? 0
+    if (expected !== undefined && got !== expected) {
+      await rm(dest, { force: true })
+      throw new Error(
+        `Size mismatch for ${file.name}: expected ${String(expected)} bytes, got ${String(got)}`
+      )
+    }
+  }
+
+  /** Runs `task`, retrying transient failures with backoff. */
+  async function withRetries<T>(
+    task: () => Promise<T>,
+    itemLog: FastifyBaseLogger
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await task()
+      } catch (err) {
+        if (signal?.aborted || isPermanent(err) || attempt >= retries) throw err
+        const retryIn = retryDelayMs(attempt)
+        itemLog.warn(
+          { err, attempt: attempt + 1, retryIn },
+          'Download failed, retrying'
+        )
+        // Shutdown aborts the wait.
+        await sleep(retryIn, undefined, signal && { signal })
+      }
     }
   }
 
   async function processItem(id: number) {
     if (signal?.aborted) return
-    const file = await putio.getFile(id)
+    const file = await withRetries(
+      () => putio.getFile(id),
+      log.child({ fileId: id })
+    )
     const name = safeName(file.name)
     const itemLog = log.child({ fileId: id, name })
     const target = targetFor(file.name)
@@ -106,7 +160,8 @@ export function createDownloader(
     try {
       // Clears anything left by an earlier interrupted attempt.
       await rm(staging, { recursive: true, force: true })
-      await fetchItem(file, staging)
+      // Staging is kept between attempts, so a retry resumes where it stopped.
+      await withRetries(() => fetchItem(file, staging), itemLog)
       // Same filesystem, so the finished item appears in one atomic step.
       await rename(staging, target)
     } finally {

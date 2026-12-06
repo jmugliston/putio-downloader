@@ -5,7 +5,23 @@ import type { ReadableStream } from 'node:stream/web'
 
 export class PutioError extends Error {
   override name = 'PutioError'
+  /** HTTP status of the failed response, when there was one. */
+  readonly status: number | undefined
+
+  constructor(message: string, options?: ErrorOptions & { status?: number }) {
+    super(message, options)
+    this.status = options?.status
+  }
 }
+
+/** A put.io error that retrying won't fix (4xx other than timeout/rate limit). */
+export const isPermanent = (err: unknown): boolean =>
+  err instanceof PutioError &&
+  err.status !== undefined &&
+  err.status >= 400 &&
+  err.status < 500 &&
+  err.status !== 408 &&
+  err.status !== 429
 
 export interface PutioFile {
   id: number
@@ -19,8 +35,11 @@ export interface Putio {
   getFile(id: number): Promise<PutioFile>
   /** Every item in a folder (0 = the root), following pagination. */
   listFiles(parentId: number): Promise<PutioFile[]>
-  /** Streams a file's contents to `dest`. */
-  download(id: number, dest: string): Promise<void>
+  /**
+   * Streams a file's contents to `dest`. With an `offset`, resumes a partial
+   * `dest` from that byte (or rewrites it if the host ignores the range).
+   */
+  download(id: number, dest: string, offset?: number): Promise<void>
   deleteFile(id: number): Promise<void>
 }
 
@@ -89,7 +108,9 @@ export function createPutio(
       throw new PutioError(`put.io request failed: ${path}`, { cause: err })
     }
     if (!res.ok) {
-      throw new PutioError(`put.io responded ${String(res.status)}: ${path}`)
+      throw new PutioError(`put.io responded ${String(res.status)}: ${path}`, {
+        status: res.status,
+      })
     }
     return res.json()
   }
@@ -119,20 +140,33 @@ export function createPutio(
       }
     },
 
-    async download(id, dest) {
+    async download(id, dest, offset = 0) {
       const url = field(await api(`/files/${String(id)}/url`), 'url')
       if (typeof url !== 'string') {
         throw new PutioError('No download URL in put.io response')
       }
       // The URL is pre-signed, so the API token is not sent to the file host.
       // No overall timeout (files are large); undici aborts a stalled body.
-      const res = await fetch(url, { signal })
-      if (!res.ok || !res.body) {
-        throw new PutioError(`Download responded ${String(res.status)}`)
+      const res = await fetch(url, {
+        signal,
+        ...(offset > 0 && { headers: { range: `bytes=${String(offset)}-` } }),
+      })
+      // Append only if the host resumed from exactly where we asked;
+      // a plain 200 means it sent the whole file, so start over.
+      const resumed =
+        offset > 0 &&
+        res.status === 206 &&
+        (res.headers.get('content-range') ?? '').startsWith(
+          `bytes ${String(offset)}-`
+        )
+      if (!(res.status === 200 || resumed) || !res.body) {
+        throw new PutioError(`Download responded ${String(res.status)}`, {
+          status: res.status,
+        })
       }
       await pipeline(
         Readable.fromWeb(res.body as ReadableStream),
-        createWriteStream(dest)
+        createWriteStream(dest, { flags: resumed ? 'a' : 'w' })
       )
     },
 
