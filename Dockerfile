@@ -38,9 +38,10 @@ VOLUME /download
 EXPOSE 3000
 
 # Liveness only (does not contact put.io). busybox wget ships with alpine.
+# Shell form, so it follows PORT if that is changed at runtime.
 # During start-up it checks every 2s so the container reports healthy quickly.
 HEALTHCHECK --interval=60s --timeout=10s --start-period=15s --start-interval=2s \
-    CMD wget -qO /dev/null http://127.0.0.1:3000/healthcheck || exit 1
+    CMD wget -qO /dev/null "http://127.0.0.1:${PORT:-3000}/healthcheck" || exit 1
 
 # Node runs as PID 1 and handles SIGTERM/SIGINT itself (graceful shutdown in
 # src/server.ts); it spawns no child processes, so no init process is needed.
