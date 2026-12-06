@@ -29,7 +29,7 @@ function presentedToken(req: FastifyRequest): string | undefined {
 
 export function buildApp(
   enqueue: (fileId: number) => void,
-  { apiToken, logger = false }: AppOptions = {}
+  { apiToken, logger = false }: AppOptions = {},
 ) {
   const app = Fastify({ logger })
 
@@ -39,7 +39,7 @@ export function buildApp(
     { parseAs: 'string' },
     (_req, body, done) => {
       done(null, Object.fromEntries(new URLSearchParams(body as string)))
-    }
+    },
   )
 
   app.get('/', () => 'Put.io downloader API')
@@ -80,7 +80,7 @@ export function buildApp(
     (req) => {
       enqueue(req.body.file_id)
       return { received: true }
-    }
+    },
   )
 
   return app

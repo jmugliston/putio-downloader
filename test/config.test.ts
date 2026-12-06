@@ -78,7 +78,7 @@ describe('loadConfig', () => {
           assert.match(err.message, new RegExp(`- ${name}`))
         }
         return true
-      }
+      },
     )
   })
 
@@ -93,12 +93,12 @@ describe('loadConfig', () => {
       (err: Error) => {
         assert.match(
           err.message,
-          /ACCESS_TOKEN has been replaced by PUTIO_TOKEN/
+          /ACCESS_TOKEN has been replaced by PUTIO_TOKEN/,
         )
         assert.match(err.message, /DOWNLOAD_SCHEDULE_ENABLED has been replaced/)
         assert.match(err.message, /DOWNLOAD_SCHEDULE_CRON has been replaced/)
         return true
-      }
+      },
     )
   })
 
@@ -114,7 +114,7 @@ describe('loadConfig', () => {
             DOWNLOAD_DIR: '/data/download',
             INCOMPLETE_DIR: incompleteDir,
           }),
-        /INCOMPLETE_DIR must not be DOWNLOAD_DIR or contain it/
+        /INCOMPLETE_DIR must not be DOWNLOAD_DIR or contain it/,
       )
     })
   }
@@ -122,7 +122,7 @@ describe('loadConfig', () => {
   it('points PROCESSING_DIR users at INCOMPLETE_DIR', () => {
     assert.throws(
       () => loadConfig({ PUTIO_TOKEN: 'abc', PROCESSING_DIR: '/tmp' }),
-      /PROCESSING_DIR has been replaced by INCOMPLETE_DIR/
+      /PROCESSING_DIR has been replaced by INCOMPLETE_DIR/,
     )
   })
 })

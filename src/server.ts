@@ -35,7 +35,7 @@ const downloader = createDownloader(
     retries: config.downloadRetries,
     log: app.log,
     signal: shutdownController.signal,
-  }
+  },
 )
 
 if (!config.apiToken)
@@ -43,7 +43,7 @@ if (!config.apiToken)
 
 const syncJob = config.downloadSchedule
   ? new Cron(config.downloadSchedule, { protect: true }, () =>
-      downloader.syncRoot()
+      downloader.syncRoot(),
     )
   : undefined
 if (syncJob)
@@ -73,7 +73,7 @@ try {
       incompleteDir: config.incompleteDir,
       umask: config.umask?.toString(8).padStart(3, '0'),
     },
-    'Directories ready'
+    'Directories ready',
   )
   await app.listen({ host: '0.0.0.0', port: config.port })
   // Queued items aren't kept across restarts, so catch up straight away.

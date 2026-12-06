@@ -67,7 +67,7 @@ describe('putio client', () => {
   it('getFile sends the token and maps the file', async () => {
     routes.set(
       'GET /v2/files/5',
-      json({ file: { id: 5, name: 'Show', file_type: 'FOLDER' } })
+      json({ file: { id: 5, name: 'Show', file_type: 'FOLDER' } }),
     )
     assert.deepEqual(await client().getFile(5), {
       id: 5,
@@ -82,7 +82,7 @@ describe('putio client', () => {
   it('maps the file size', async () => {
     routes.set(
       'GET /v2/files/6',
-      json({ file: { id: 6, name: 'a.mkv', file_type: 'VIDEO', size: 1234 } })
+      json({ file: { id: 6, name: 'a.mkv', file_type: 'VIDEO', size: 1234 } }),
     )
     assert.equal((await client().getFile(6)).size, 1234)
   })
@@ -92,11 +92,11 @@ describe('putio client', () => {
       'GET /v2/files/7',
       json({
         file: { id: 7, name: 'a', file_type: 'VIDEO', crc32: '0a1b2c3d' },
-      })
+      }),
     )
     routes.set(
       'GET /v2/files/8',
-      json({ file: { id: 8, name: 'b', file_type: 'VIDEO', crc32: 'nope' } })
+      json({ file: { id: 8, name: 'b', file_type: 'VIDEO', crc32: 'nope' } }),
     )
     assert.equal((await client().getFile(7)).crc32, 0x0a1b2c3d)
     assert.equal((await client().getFile(8)).crc32, undefined)
@@ -108,11 +108,14 @@ describe('putio client', () => {
       json({
         files: [{ id: 1, name: 'a', file_type: 'VIDEO' }],
         cursor: 'next',
-      })
+      }),
     )
     routes.set(
       'POST /v2/files/list/continue',
-      json({ files: [{ id: 2, name: 'b', file_type: 'FOLDER' }], cursor: null })
+      json({
+        files: [{ id: 2, name: 'b', file_type: 'FOLDER' }],
+        cursor: null,
+      }),
     )
     const files = await client().listFiles(0)
     assert.deepEqual(
@@ -120,7 +123,7 @@ describe('putio client', () => {
       [
         [1, false],
         [2, true],
-      ]
+      ],
     )
     assert.equal(seen[1]?.body, 'cursor=next&per_page=1000')
   })

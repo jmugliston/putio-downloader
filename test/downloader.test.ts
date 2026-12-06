@@ -21,7 +21,7 @@ const log = Fastify({ logger: { level: 'silent' } }).log
 /** A fake put.io holding an in-memory tree: `children` maps folder id -> items. */
 function fakePutio(
   files: PutioFile[],
-  children: Record<number, number[]> = {}
+  children: Record<number, number[]> = {},
 ) {
   const byId = new Map(files.map((f) => [f.id, f]))
   const calls = {
@@ -83,7 +83,7 @@ const file = (
   name: string,
   isFolder = false,
   size?: number,
-  checksum?: number
+  checksum?: number,
 ): PutioFile => ({ id, name, isFolder, size, crc32: checksum })
 
 /** A file whose put.io size matches the fake's default contents. */
@@ -108,7 +108,7 @@ describe('downloader', () => {
 
   const make = (
     putio: Putio,
-    overrides: Partial<Parameters<typeof createDownloader>[1]> = {}
+    overrides: Partial<Parameters<typeof createDownloader>[1]> = {},
   ) =>
     createDownloader(putio, {
       downloadDir: dir,
@@ -127,7 +127,7 @@ describe('downloader', () => {
     await downloader.idle()
     assert.equal(
       await readFile(join(dir, 'movie.mkv'), 'utf8'),
-      'contents of 1'
+      'contents of 1',
     )
     assert.deepEqual(await readdir(incomplete), [])
     assert.deepEqual(calls.deleted, [])
@@ -141,18 +141,18 @@ describe('downloader', () => {
         file(3, 'e01.mkv'),
         file(4, 'info.nfo'),
       ],
-      { 1: [2, 4], 2: [3] }
+      { 1: [2, 4], 2: [3] },
     )
     const downloader = make(putio)
     downloader.enqueue(1)
     await downloader.idle()
     assert.equal(
       await readFile(join(dir, 'Show', 'Season 1', 'e01.mkv'), 'utf8'),
-      'contents of 3'
+      'contents of 3',
     )
     assert.equal(
       await readFile(join(dir, 'Show', 'info.nfo'), 'utf8'),
-      'contents of 4'
+      'contents of 4',
     )
   })
 
@@ -168,7 +168,7 @@ describe('downloader', () => {
   it('cleans up a failed download and carries on with the queue', async () => {
     const { putio, failing } = fakePutio(
       [file(1, 'Broken', true), file(2, 'ok.mkv'), file(3, 'bad.mkv')],
-      { 1: [2, 3] }
+      { 1: [2, 3] },
     )
     failing.add(3)
     const downloader = make(putio)
@@ -203,7 +203,7 @@ describe('downloader', () => {
   it('syncRoot queues only root items not already downloaded', async () => {
     const { putio, calls } = fakePutio(
       [file(1, 'done'), file(2, 'new'), file(3, 'Folder', true)],
-      { 0: [1, 2, 3] }
+      { 0: [1, 2, 3] },
     )
     await mkdir(join(dir, 'done'))
     const downloader = make(putio)
@@ -267,7 +267,7 @@ describe('downloader', () => {
     await downloader.idle()
     assert.equal(
       await readFile(join(dir, 'movie.mkv'), 'utf8'),
-      'contents of 1'
+      'contents of 1',
     )
     assert.deepEqual(calls.offsets, [0, 6])
   })
@@ -275,7 +275,7 @@ describe('downloader', () => {
   it('resumes a folder without downloading finished files again', async () => {
     const { putio, calls, failTimes } = fakePutio(
       [file(1, 'Show', true), sized(2, 'e01'), sized(3, 'e02')],
-      { 1: [2, 3] }
+      { 1: [2, 3] },
     )
     failTimes.set(3, 1)
     const downloader = make(putio)
@@ -431,7 +431,7 @@ describe('prepareDirs', () => {
     const incompleteDir = await mkdtemp('/dev/shm/downloader-')
     await assert.rejects(
       prepareDirs(downloadDir, incompleteDir),
-      /must be on the same filesystem/
+      /must be on the same filesystem/,
     )
   })
 })

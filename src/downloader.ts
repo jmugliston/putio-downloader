@@ -41,14 +41,14 @@ const hex = (crc: number) => crc.toString(16).padStart(8, '0')
 const exists = (path: string) =>
   access(path).then(
     () => true,
-    () => false
+    () => false,
   )
 
 /** Size of a file, or undefined if it doesn't exist. */
 const sizeOf = (path: string) =>
   stat(path).then(
     (s) => s.size,
-    () => undefined
+    () => undefined,
   )
 
 /** CRC32 of a file's contents, read in chunks (covers resumed files too). */
@@ -68,7 +68,7 @@ const defaultRetryDelay = (attempt: number) => 30_000 * 4 ** attempt
  */
 export async function prepareDirs(
   downloadDir: string,
-  incompleteDir: string
+  incompleteDir: string,
 ): Promise<void> {
   await mkdir(downloadDir, { recursive: true })
   await mkdir(incompleteDir, { recursive: true })
@@ -78,7 +78,7 @@ export async function prepareDirs(
   ])
   if (download.dev !== incomplete.dev) {
     throw new Error(
-      `${incompleteDir} and ${downloadDir} must be on the same filesystem (in Docker, mount one parent directory)`
+      `${incompleteDir} and ${downloadDir} must be on the same filesystem (in Docker, mount one parent directory)`,
     )
   }
 }
@@ -93,7 +93,7 @@ export function createDownloader(
     retryDelayMs = defaultRetryDelay,
     log,
     signal,
-  }: DownloaderOptions
+  }: DownloaderOptions,
 ): Downloader {
   const pending = new Set<number>()
   let queue = Promise.resolve()
@@ -128,7 +128,7 @@ export function createDownloader(
     if (expected !== undefined && got !== expected) {
       await rm(dest, { force: true })
       throw new Error(
-        `Size mismatch for ${file.name}: expected ${String(expected)} bytes, got ${String(got)}`
+        `Size mismatch for ${file.name}: expected ${String(expected)} bytes, got ${String(got)}`,
       )
     }
     if (file.crc32 !== undefined) {
@@ -136,7 +136,7 @@ export function createDownloader(
       if (actual !== file.crc32) {
         await rm(dest, { force: true })
         throw new Error(
-          `Checksum mismatch for ${file.name}: expected CRC32 ${hex(file.crc32)}, got ${hex(actual)}`
+          `Checksum mismatch for ${file.name}: expected CRC32 ${hex(file.crc32)}, got ${hex(actual)}`,
         )
       }
     }
@@ -145,7 +145,7 @@ export function createDownloader(
   /** Runs `task`, retrying transient failures with backoff. */
   async function withRetries<T>(
     task: () => Promise<T>,
-    itemLog: FastifyBaseLogger
+    itemLog: FastifyBaseLogger,
   ): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -155,7 +155,7 @@ export function createDownloader(
         const retryIn = retryDelayMs(attempt)
         itemLog.warn(
           { err, attempt: attempt + 1, retryIn },
-          'Download failed, retrying'
+          'Download failed, retrying',
         )
         // Shutdown aborts the wait.
         await sleep(retryIn, undefined, signal && { signal })
@@ -167,7 +167,7 @@ export function createDownloader(
     if (signal?.aborted) return
     const file = await withRetries(
       () => putio.getFile(id),
-      log.child({ fileId: id })
+      log.child({ fileId: id }),
     )
     const name = safeName(file.name)
     const itemLog = log.child({ fileId: id, name })

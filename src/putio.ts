@@ -95,11 +95,11 @@ export function createPutio(
     baseUrl = 'https://api.put.io/v2',
     timeoutMs = 30_000,
     signal,
-  }: PutioOptions = {}
+  }: PutioOptions = {},
 ): Putio {
   async function api(
     path: string,
-    form?: Record<string, string>
+    form?: Record<string, string>,
   ): Promise<unknown> {
     let res: Response
     try {
@@ -133,7 +133,7 @@ export function createPutio(
     async listFiles(parentId) {
       const files: PutioFile[] = []
       let page = await api(
-        `/files/list?parent_id=${String(parentId)}&per_page=${String(PAGE_SIZE)}`
+        `/files/list?parent_id=${String(parentId)}&per_page=${String(PAGE_SIZE)}`,
       )
       for (;;) {
         const list = field(page, 'files')
@@ -167,7 +167,7 @@ export function createPutio(
         offset > 0 &&
         res.status === 206 &&
         (res.headers.get('content-range') ?? '').startsWith(
-          `bytes ${String(offset)}-`
+          `bytes ${String(offset)}-`,
         )
       if (!(res.status === 200 || resumed) || !res.body) {
         throw new PutioError(`Download responded ${String(res.status)}`, {
@@ -176,7 +176,7 @@ export function createPutio(
       }
       await pipeline(
         Readable.fromWeb(res.body as ReadableStream),
-        createWriteStream(dest, { flags: resumed ? 'a' : 'w' })
+        createWriteStream(dest, { flags: resumed ? 'a' : 'w' }),
       )
     },
 
