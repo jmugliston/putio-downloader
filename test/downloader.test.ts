@@ -24,6 +24,11 @@ function fakePutio(
   const byId = new Map(files.map((f) => [f.id, f]))
   const calls = { download: [] as number[], deleted: [] as number[] }
   const failing = new Set<number>()
+  /** Writes one byte too few. */
+  const truncated = new Set<number>()
+  /** File contents; defaults to `contents of <id>`. */
+  const bodies = new Map<number, string>()
+  const body = (id: number) => bodies.get(id) ?? `contents of ${String(id)}`
   const get = (id: number) => {
     const file = byId.get(id)
     if (!file) throw new Error(`no file ${String(id)}`)
@@ -36,21 +41,29 @@ function fakePutio(
     async download(id, dest) {
       calls.download.push(id)
       if (failing.has(id)) throw new Error('boom')
-      await writeFile(dest, `contents of ${String(id)}`)
+      await writeFile(
+        dest,
+        truncated.has(id) ? body(id).slice(0, -1) : body(id)
+      )
     },
     deleteFile(id) {
       calls.deleted.push(id)
       return Promise.resolve()
     },
   }
-  return { putio, calls, failing }
+  return { putio, calls, failing, truncated, bodies }
 }
 
-const file = (id: number, name: string, isFolder = false): PutioFile => ({
-  id,
-  name,
-  isFolder,
-})
+const file = (
+  id: number,
+  name: string,
+  isFolder = false,
+  size?: number
+): PutioFile => ({ id, name, isFolder, size })
+
+/** A file whose put.io size matches the fake's default contents. */
+const sized = (id: number, name: string) =>
+  file(id, name, false, `contents of ${String(id)}`.length)
 
 describe('downloader', () => {
   // Default layout: the staging dir is DOWNLOAD_DIR/.incomplete.
@@ -211,6 +224,35 @@ describe('downloader', () => {
     downloader.enqueue(1)
     await downloader.idle()
     assert.deepEqual(await readdir(join(dir, 'Show')), ['e01'])
+  })
+
+  it('checks the size put.io reported', async () => {
+    const { putio } = fakePutio([sized(1, 'a')])
+    const downloader = make(putio)
+    downloader.enqueue(1)
+    await downloader.idle()
+    assert.equal(await readFile(join(dir, 'a'), 'utf8'), 'contents of 1')
+  })
+
+  it('rejects a download smaller than put.io reported', async () => {
+    const { putio, calls, truncated } = fakePutio([sized(1, 'a')])
+    truncated.add(1)
+    const downloader = make(putio, { deleteAfterDownload: true })
+    downloader.enqueue(1)
+    await downloader.idle()
+    assert.deepEqual(calls.deleted, [])
+    assert.deepEqual(await readdir(dir), ['.incomplete'])
+    assert.deepEqual(await readdir(incomplete), [])
+  })
+
+  it('downloads an empty file', async () => {
+    const { putio, calls, bodies } = fakePutio([file(1, 'empty', false, 0)])
+    bodies.set(1, '')
+    const downloader = make(putio)
+    downloader.enqueue(1)
+    await downloader.idle()
+    assert.deepEqual(calls.download, [1])
+    assert.equal(await readFile(join(dir, 'empty'), 'utf8'), '')
   })
 
   it('stages outside the download dir when INCOMPLETE_DIR is a sibling', async () => {

@@ -11,6 +11,8 @@ export interface PutioFile {
   id: number
   name: string
   isFolder: boolean
+  /** Size in bytes, if put.io reported one. */
+  size: number | undefined
 }
 
 export interface Putio {
@@ -48,6 +50,10 @@ function toFile(value: unknown): PutioFile {
       id: value.id,
       name: value.name,
       isFolder: value.file_type === 'FOLDER',
+      size:
+        typeof value.size === 'number' && value.size >= 0
+          ? value.size
+          : undefined,
     }
   }
   throw new PutioError('Unexpected file in put.io response')

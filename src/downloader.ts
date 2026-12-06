@@ -72,7 +72,17 @@ export function createDownloader(
   const targetFor = (name: string) => join(downloadDir, safeName(name))
 
   async function fetchItem(file: PutioFile, dest: string): Promise<void> {
-    if (!file.isFolder) return putio.download(file.id, dest)
+    if (!file.isFolder) {
+      await putio.download(file.id, dest)
+      // Guards against a truncated body reaching the download dir.
+      const got = (await stat(dest)).size
+      if (file.size !== undefined && got !== file.size) {
+        throw new Error(
+          `Size mismatch for ${file.name}: expected ${String(file.size)} bytes, got ${String(got)}`
+        )
+      }
+      return
+    }
     await mkdir(dest)
     for (const child of await putio.listFiles(file.id)) {
       await fetchItem(child, join(dest, safeName(child.name)))

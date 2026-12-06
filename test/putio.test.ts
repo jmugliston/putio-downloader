@@ -71,8 +71,17 @@ describe('putio client', () => {
       id: 5,
       name: 'Show',
       isFolder: true,
+      size: undefined,
     })
     assert.equal(seen[0]?.authorization, 'Bearer secret')
+  })
+
+  it('maps the file size', async () => {
+    routes.set(
+      'GET /v2/files/6',
+      json({ file: { id: 6, name: 'a.mkv', file_type: 'VIDEO', size: 1234 } })
+    )
+    assert.equal((await client().getFile(6)).size, 1234)
   })
 
   it('listFiles follows the cursor across pages', async () => {

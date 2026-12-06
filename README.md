@@ -14,6 +14,8 @@ A small service that receives file callbacks (webhooks) from [put.io](https://pu
 
 Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into a staging directory (`INCOMPLETE_DIR`, by default `DOWNLOAD_DIR/.incomplete`) and moved into `DOWNLOAD_DIR` in one atomic step once it is complete, so other tools never see partial files.
 
+Each file's size is checked against put.io before the item is moved into place, so a truncated download is never treated as finished.
+
 ```mermaid
 flowchart TD
     A("Transfer finishes on put.io") -->|POST /file callback| B
