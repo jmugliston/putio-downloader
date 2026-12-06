@@ -30,9 +30,11 @@ flowchart TD
 | ------ | -------------- | ---- | -------------------------------------------------------------------- |
 | GET    | `/`            | –    | Returns `Put.io downloader API`                                      |
 | GET    | `/healthcheck` | –    | Liveness check, returns `{"ok":true}`                                |
-| POST   | `/file`        | ✔    | Queues a download. Body `file_id=<id>` (form) or `{"file_id": <id>}` |
+| POST   | `/file`        | ✔ \* | Queues a download. Body `file_id=<id>` (form) or `{"file_id": <id>}` |
 
 `POST /file` replies `{"received":true}` immediately. An item that is already queued, or already present in `DOWNLOAD_DIR`, is skipped. A missing or invalid `file_id` returns `400`.
+
+\* Only when `API_TOKEN` is set: a missing or wrong token returns `401`.
 
 ## Configuration
 
@@ -46,7 +48,7 @@ Set these as environment variables (see [`.env.example`](.env.example)). Invalid
 | `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                            |
 | `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`        |
 | `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                              |
-| `PORT`                               | `3000`                     | HTTP port                                                                                     |
+| `PORT`                               | `3000`                     | HTTP port. In Docker, keep `3000` and change the host side of `-p` instead                    |
 | `LOG_LEVEL`                          | `info`                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                |
 
 ### put.io callback
@@ -86,11 +88,11 @@ cp .env.example .env   # then edit it
 pnpm dev
 ```
 
-Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`.
+`pnpm dev` loads `.env` and restarts on changes; `pnpm start` runs without either and reads only the real environment. Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format` (checks formatting; `pnpm exec prettier --write .` fixes it).
 
 ## Docker
 
-Images are published for `linux/amd64` and `linux/arm64`, with SBOM and provenance attestations. The container runs as UID 1000 and downloads to `/download`, so mount a directory that UID 1000 can write to. Pin to the major version so you only get compatible updates:
+Images are published for `linux/amd64` and `linux/arm64`, with SBOM and provenance attestations. The container runs as UID 1000 and downloads to `/download`, so mount a directory that UID 1000 can write to (don't set `DOWNLOAD_DIR` in `.env` for Docker). Pin to the major version so you only get compatible updates:
 
 ```sh
 mkdir -p download
@@ -107,6 +109,10 @@ Or build and run with Docker Compose:
 ```sh
 docker compose up -d --build
 ```
+
+The Compose file publishes the port on `127.0.0.1` only (put your reverse proxy in front of it) and runs the container read-only with all capabilities dropped.
+
+On shutdown (`SIGTERM`/`SIGINT`) the download in progress is stopped and its partial files are removed. Queued items are not kept, so re-send the callback (or let `DOWNLOAD_SCHEDULE` pick them up).
 
 ## Upgrading from v2
 
