@@ -1,0 +1,25 @@
+services:
+  putio-downloader:
+    build: .
+    container_name: putio-downloader
+    env_file:
+      - .env
+    environment:
+      DOWNLOAD_DIR: /download
+      # With a folder watcher (e.g. FileBot), stage downloads outside the
+      # watched folder: mount ./data:/data instead and set
+      # DOWNLOAD_DIR: /data/download and INCOMPLETE_DIR: /data/incomplete
+    volumes:
+      # The host directory must be writable by UID 1000.
+      - ./download:/download
+    ports:
+      - 127.0.0.1:3000:3000
+    restart: unless-stopped
+    # Run as another user to match the owner of your media folder
+    # (see "File ownership and permissions" in the README).
+    # user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

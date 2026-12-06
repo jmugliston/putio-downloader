@@ -1,111 +1,145 @@
 # Put.io File Downloader
 
 <div align="center">
-    <img
-      src="https://github.com/atheius/putio-downloader/raw/HEAD/logo.jpeg"
-      width="150"
-      height="auto"
-    />
+    <img src="logo.svg" width="150" height="150" alt="putio-downloader logo" />
 </div>
 
 <div align="center">
 
-![buiild](https://github.com/atheius/putio-downloader/actions/workflows/main.yml/badge.svg) ![docker](https://img.shields.io/docker/v/atheius/putio-downloader) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+![build](https://github.com/jmugliston/putio-downloader/actions/workflows/ci.yml/badge.svg) ![docker](https://img.shields.io/docker/v/atheius/putio-downloader) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 </div>
 
-**Put.io File Downloader** is an API that can receive file callbacks (webhooks) from [Put.io](https://put.io) and download them to a local directory.
+A small service that receives file callbacks (webhooks) from [put.io](https://put.io) and downloads the finished transfers to a local directory. It can also check put.io on a schedule.
 
-To receive file callbacks from Put.io, configure the URL here: https://app.put.io/settings/callback-url
+Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into a staging directory (`INCOMPLETE_DIR`, by default `DOWNLOAD_DIR/.incomplete`) and moved into `DOWNLOAD_DIR` in one atomic step once it is complete, so other tools never see partial files.
 
-The API can receive multiple file callbacks simultaneously, but downloads are queued and retrieved one at a time.
-
-See below for a flow of how the API works:
+A failed download is retried with backoff (30 s, 2 min, 8 min by default), resuming partly downloaded files rather than starting again. Each file's size and CRC32 checksum are checked against put.io before the item is moved into place, so a truncated or corrupted download is never treated as finished; a file that fails the check is downloaded again.
 
 ```mermaid
 flowchart TD
-    A("New file(s) added in Put.io") -->|Callback via POST request| B
-    B[Receive callback on /file endpoint] --> C
-    C[Queue download] --> D
-    D["Download and unzip file(s)"] -->|Request zip| A
-    D --> E
-    E-->|Delete file| A
-    E["Delete remote file (optional)"] --> F(Done)
+    A("Transfer finishes on put.io") -->|POST /file callback| B
+    S("DOWNLOAD_SCHEDULE (optional)") -->|items not yet downloaded| B
+    B[Queue item] --> C
+    C["Download file(s) to INCOMPLETE_DIR"] --> D
+    D[Move into DOWNLOAD_DIR] --> E
+    E["Delete from put.io (optional)"] --> F(Done)
 ```
 
-## Getting Started
+## API
 
-Create a .env file in the root of the project like the following:
+| Method | Path           | Auth | Description                                                          |
+| ------ | -------------- | ---- | -------------------------------------------------------------------- |
+| GET    | `/`            | –    | Returns `Put.io downloader API`                                      |
+| GET    | `/healthcheck` | –    | Liveness check, returns `{"ok":true}`                                |
+| POST   | `/file`        | ✔ \* | Queues a download. Body `file_id=<id>` (form) or `{"file_id": <id>}` |
+
+`POST /file` replies `{"received":true}` immediately. An item that is already queued, or already present in `DOWNLOAD_DIR`, is skipped. A missing or invalid `file_id` returns `400`.
+
+\* Only when `API_TOKEN` is set: a missing or wrong token returns `401`.
+
+## Configuration
+
+Set these as environment variables (see [`.env.example`](.env.example)). Invalid values stop the app at startup with a list of every problem.
+
+| Variable                             | Default                    | Description                                                                                                        |
+| ------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `PUTIO_TOKEN`                        | _(required)_               | put.io OAuth token                                                                                                 |
+| `DOWNLOAD_DIR`                       | `./download`               | Where finished downloads go (`/download` in Docker)                                                                |
+| `INCOMPLETE_DIR`                     | `DOWNLOAD_DIR/.incomplete` | Staging directory for in-progress downloads. Must be on the same filesystem as `DOWNLOAD_DIR`                      |
+| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                                                 |
+| `DOWNLOAD_RETRIES`                   | `3`                        | Extra attempts after a failed download (`0`–`10`; `0` disables retries)                                            |
+| `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`. Also runs once at startup  |
+| `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                                                   |
+| `PORT`                               | `3000`                     | HTTP port. In Docker, keep `3000` and change the host side of `-p` instead                                         |
+| `LOG_LEVEL`                          | `info`                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                     |
+| `UMASK`                              | _(process default)_        | Octal file creation mask, e.g. `002` for group-writable files (see [permissions](#file-ownership-and-permissions)) |
+
+### put.io callback
+
+Set the callback URL at https://app.put.io/settings/callback-url. put.io can't send headers, so pass the token in the query string:
+
+```
+https://your-host/file?token=<API_TOKEN>
+```
+
+Generate a token with `openssl rand -hex 32`. Other clients can send `Authorization: Bearer <token>` instead. The token is redacted from logs, but it is sent in clear text over plain HTTP: expose the service through a reverse proxy with TLS.
+
+Test a callback by hand:
 
 ```sh
-# Put.io access token
-ACCESS_TOKEN=XXXXXXXX
-# Processing directory for in-progress downloads
-PROCESSING_DIR=./processing
-# Location for downloaded files
-DOWNLOAD_DIR=./download
-# Specify whether files should be deleted after download
-DELETE_REMOTE_FILES_AFTER_DOWNLOAD=true
+curl -X POST "localhost:3000/file?token=$API_TOKEN" -d "file_id=<the-file-id>"
 ```
 
-### Download Schedule
+### Watched folders (FileBot, etc.)
 
-You can enable a download schedule with a cron e.g.
+The default `.incomplete` folder is hidden, which is enough for tools that scan the download folder (Sonarr, Plex). A tool that _watches_ the folder, such as FileBot's watcher, still reacts to every write inside `.incomplete` and runs repeatedly while a download is in progress. Put the staging directory next to the download folder instead and watch only `DOWNLOAD_DIR`:
 
 ```sh
-DOWNLOAD_SCHEDULE_ENABLED=true
-# Download files at 7am every day...
-DOWNLOAD_SCHEDULE_CRON=0 7 * * *
+DOWNLOAD_DIR=/data/download
+INCOMPLETE_DIR=/data/incomplete
 ```
 
-## Install
+Both must be on the same filesystem so the final move is atomic; the app refuses to start otherwise. In Docker, mount their parent as one volume (`./data:/data`), not each directory separately. A partial item left by a crash is replaced when that item is downloaded again.
 
-```
+## Run locally
+
+Requires Node.js 24 or later (TypeScript runs natively, there is no build step) and pnpm.
+
+```sh
 pnpm install
+cp .env.example .env   # then edit it
+pnpm dev
 ```
 
-## Development
-
-Use the following to run the development server:
-
-```sh
-pnpm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
-
-You can test a file callback using curl e.g.
-
-```sh
-curl -X POST localhost:3000/file \
--H "Content-Type: application/x-www-form-urlencoded" \
--d "file_id=<the-file-id>"
-```
-
-## Test
-
-```sh
-pnpm run test
-```
+`pnpm dev` loads `.env` and restarts on changes; `pnpm start` runs without either and reads only the real environment. Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format` (checks formatting; `pnpm exec prettier --write .` fixes it).
 
 ## Docker
 
-To build and run the Docker container:
+Images are published for `linux/amd64` and `linux/arm64`, with SBOM and provenance attestations. The container runs as UID 1000 and downloads to `/download`, so mount a directory that UID 1000 can write to (don't set `DOWNLOAD_DIR` in `.env` for Docker). Pin to the major version so you only get compatible updates:
 
 ```sh
-# Build the container
-docker build -t putio-downloader .
-
-# Create a folder to mount as a volume for downloads
-mkdir data
-chmod 755 data
-
-# Run the container
-docker run \
---volume ${PWD}/data:/data \
---env ACCESS_TOKEN="token" \
---env PROCESSING_DIR="/data/processing" \
---env DOWNLOAD_DIR="/data/download" \
--p 3000:3000 \
-putio-downloader:latest
+mkdir -p download
+docker run -d --name putio-downloader \
+  --env-file .env \
+  --volume "$PWD/download:/download" \
+  -p 3000:3000 \
+  --restart unless-stopped \
+  atheius/putio-downloader:3
 ```
+
+Or build and run with Docker Compose:
+
+```sh
+docker compose up -d --build
+```
+
+The Compose file publishes the port on `127.0.0.1` only (put your reverse proxy in front of it) and runs the container read-only with all capabilities dropped.
+
+On shutdown (`SIGTERM`/`SIGINT`) the download in progress (or a retry waiting to run) is stopped and its partial files are removed. Queued items are not kept: re-send the callback, or set `DOWNLOAD_SCHEDULE`, which runs once at startup and picks them up again.
+
+### File ownership and permissions
+
+Files are created by the container's user, UID/GID `1000` by default. To match the owner of an existing media folder, run as that user instead; the mounted directory must be writable by it:
+
+```sh
+docker run --user 1001:1001 ...
+```
+
+or in Compose, `user: "1001:1001"`. `PUID`/`PGID` variables aren't supported: the container never starts as root, so it can't switch user itself.
+
+If other apps (Plex, Sonarr, Radarr) share a group with this user and need to move or delete the downloads, set `UMASK=002` so files and folders are created group-writable.
+
+## Upgrading from v2
+
+v3 is a TypeScript rewrite with a few breaking changes:
+
+- **Renamed variables.** `ACCESS_TOKEN` is now `PUTIO_TOKEN`. `DOWNLOAD_SCHEDULE_ENABLED` and `DOWNLOAD_SCHEDULE_CRON` are replaced by one `DOWNLOAD_SCHEDULE` (unset = off). The old names stop the app with a hint.
+- **`PROCESSING_DIR` is now `INCOMPLETE_DIR`.** It defaults to `DOWNLOAD_DIR/.incomplete` and must be on the same filesystem as `DOWNLOAD_DIR` (finished items are moved, not copied). The old name stops the app with a hint.
+- **Direct downloads.** Files are downloaded as they are on put.io instead of through a put.io zip, so there is no zip-creation wait.
+- **Scheduled runs skip existing items.** Root items already in `DOWNLOAD_DIR` are not downloaded again.
+- **Optional callback token.** Set `API_TOKEN` and add `?token=…` to the put.io callback URL.
+- **Docker:** the volume is now `/download` (previously whatever `DOWNLOAD_DIR` pointed at), the container runs as UID 1000, and tags are `3`, `3.x`, `3.x.y` and `latest` (no `v` prefix).
+- **Strict configuration.** Invalid values stop the app at startup instead of falling back to defaults. `NODE_ENV` is no longer used.
+- **Logs** are JSON (pipe through `pino-pretty` if you want them human-readable).
+- **Node.js 24+** is required when running outside Docker.
