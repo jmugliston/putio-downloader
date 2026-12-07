@@ -16,16 +16,19 @@ RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
 FROM node:26-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
 
 ENV NODE_ENV=production
-ENV DOWNLOAD_DIR=/download
+# Finished items and partial files sit side by side in one volume, so the
+# final move is atomic and folder watchers on /data/download never see partials.
+ENV DOWNLOAD_DIR=/data/download
+ENV INCOMPLETE_DIR=/data/incomplete
 WORKDIR /app
 
 # Package managers aren't needed at runtime and are a common source of CVEs.
-# The download directory is created owned by the app user so an anonymous
+# The data directory is created owned by the app user so an anonymous
 # volume (when nothing is mounted) is writable.
 RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     /usr/local/bin/yarn /usr/local/bin/yarnpkg \
-    && mkdir /download && chown 1000:1000 /download
+    && mkdir /data && chown 1000:1000 /data
 
 # Files stay owned by root, so the app user can't modify its own code.
 COPY --from=deps /app/node_modules ./node_modules
@@ -34,7 +37,7 @@ COPY src ./src
 
 # Numeric UID/GID (the image's "node" user) so runAsNonRoot checks can verify it.
 USER 1000:1000
-VOLUME /download
+VOLUME /data
 EXPOSE 3000
 
 # Liveness only (does not contact put.io). busybox wget ships with alpine.

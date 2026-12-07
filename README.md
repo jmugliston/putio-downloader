@@ -42,18 +42,18 @@ flowchart TD
 
 Set these as environment variables (see [`.env.example`](.env.example)). Invalid values stop the app at startup with a list of every problem.
 
-| Variable                             | Default                    | Description                                                                                                        |
-| ------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `PUTIO_TOKEN`                        | _(required)_               | put.io OAuth token                                                                                                 |
-| `DOWNLOAD_DIR`                       | `./download`               | Where finished downloads go (`/download` in Docker)                                                                |
-| `INCOMPLETE_DIR`                     | `DOWNLOAD_DIR/.incomplete` | Staging directory for in-progress downloads. Must be on the same filesystem as `DOWNLOAD_DIR`                      |
-| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                                                 |
-| `DOWNLOAD_RETRIES`                   | `3`                        | Extra attempts after a failed download (`0`–`10`; `0` disables retries)                                            |
-| `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`. Also runs once at startup  |
-| `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                                                   |
-| `PORT`                               | `3000`                     | HTTP port. In Docker, keep `3000` and change the host side of `-p` instead                                         |
-| `LOG_LEVEL`                          | `info`                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                     |
-| `UMASK`                              | _(process default)_        | Octal file creation mask, e.g. `002` for group-writable files (see [permissions](#file-ownership-and-permissions)) |
+| Variable                             | Default                    | Description                                                                                                                  |
+| ------------------------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `PUTIO_TOKEN`                        | _(required)_               | put.io OAuth token                                                                                                           |
+| `DOWNLOAD_DIR`                       | `./download`               | Where finished downloads go (`/data/download` in Docker)                                                                     |
+| `INCOMPLETE_DIR`                     | `DOWNLOAD_DIR/.incomplete` | Staging directory for in-progress downloads (`/data/incomplete` in Docker). Must be on the same filesystem as `DOWNLOAD_DIR` |
+| `DELETE_REMOTE_FILES_AFTER_DOWNLOAD` | `false`                    | Delete the item from put.io once it has downloaded                                                                           |
+| `DOWNLOAD_RETRIES`                   | `3`                        | Extra attempts after a failed download (`0`–`10`; `0` disables retries)                                                      |
+| `DOWNLOAD_SCHEDULE`                  | _(off)_                    | Cron expression; also downloads root items not yet in `DOWNLOAD_DIR`, e.g. `0 * * * *`. Also runs once at startup            |
+| `API_TOKEN`                          | _(off)_                    | Token required on `/file` (32+ characters). Strongly recommended                                                             |
+| `PORT`                               | `3000`                     | HTTP port. In Docker, keep `3000` and change the host side of `-p` instead                                                   |
+| `LOG_LEVEL`                          | `info`                     | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                               |
+| `UMASK`                              | _(process default)_        | Octal file creation mask, e.g. `002` for group-writable files (see [permissions](#file-ownership-and-permissions))           |
 
 ### put.io callback
 
@@ -73,14 +73,16 @@ curl -X POST "localhost:3000/file?token=$API_TOKEN" -d "file_id=<the-file-id>"
 
 ### Watched folders (FileBot, etc.)
 
-The default `.incomplete` folder is hidden, which is enough for tools that scan the download folder (Sonarr, Plex). A tool that _watches_ the folder, such as FileBot's watcher, still reacts to every write inside `.incomplete` and runs repeatedly while a download is in progress. Put the staging directory next to the download folder instead and watch only `DOWNLOAD_DIR`:
+In Docker this works out of the box: partial files go to `/data/incomplete`, next to `/data/download` rather than inside it, so point the watcher at the `download` folder only.
+
+Outside Docker the default staging folder is `DOWNLOAD_DIR/.incomplete`. Being hidden is enough for tools that scan the download folder (Sonarr, Plex), but a tool that _watches_ it, such as FileBot's watcher, still reacts to every write inside `.incomplete` and runs repeatedly while a download is in progress. Put the staging directory next to the download folder instead:
 
 ```sh
 DOWNLOAD_DIR=/data/download
 INCOMPLETE_DIR=/data/incomplete
 ```
 
-Both must be on the same filesystem so the final move is atomic; the app refuses to start otherwise. In Docker, mount their parent as one volume (`./data:/data`), not each directory separately. A partial item left by a crash is replaced when that item is downloaded again.
+Both must be on the same filesystem so the final move is atomic; the app refuses to start otherwise. A partial item left by a crash is replaced when that item is downloaded again.
 
 ## Run locally
 
@@ -96,16 +98,16 @@ pnpm dev
 
 ## Docker
 
-Images are published for `linux/amd64` and `linux/arm64`, with SBOM and provenance attestations. The container runs as UID 1000 and downloads to `/download`, so mount a directory that UID 1000 can write to (don't set `DOWNLOAD_DIR` in `.env` for Docker). Pin to the major version so you only get compatible updates:
+Images are published for `linux/amd64` and `linux/arm64`, with SBOM and provenance attestations. The container runs as UID 1000 and keeps everything in one volume, `/data`: finished downloads in `/data/download` and partial files in `/data/incomplete`. Mount a directory that UID 1000 can write to, as one volume (not `download` and `incomplete` separately, or the final move can't be atomic), and don't set `DOWNLOAD_DIR` or `INCOMPLETE_DIR` in `.env` for Docker. Pin to the major version so you only get compatible updates:
 
 ```sh
-mkdir -p download
+mkdir -p data
 docker run -d --name putio-downloader \
   --env-file .env \
-  --volume "$PWD/download:/download" \
+  --volume "$PWD/data:/data" \
   -p 3000:3000 \
   --restart unless-stopped \
-  atheius/putio-downloader:3
+  atheius/putio-downloader:4
 ```
 
 Or build and run with Docker Compose:
@@ -129,6 +131,20 @@ docker run --user 1001:1001 ...
 or in Compose, `user: "1001:1001"`. `PUID`/`PGID` variables aren't supported: the container never starts as root, so it can't switch user itself.
 
 If other apps (Plex, Sonarr, Radarr) share a group with this user and need to move or delete the downloads, set `UMASK=002` so files and folders are created group-writable.
+
+## Upgrading from v3
+
+v4 changes only the Docker image. The app and its settings are unchanged, and nothing changes when running outside Docker.
+
+- **The volume is now `/data` instead of `/download`.** Finished downloads go to `/data/download` and partial files to `/data/incomplete`. Mount a parent directory at `/data` and move your existing downloads into a `download` folder inside it, so they aren't downloaded again:
+
+  ```sh
+  mkdir -p data && mv download data/download
+  docker run ... --volume "$PWD/data:/data" ... atheius/putio-downloader:4
+  ```
+
+- **If you set `DOWNLOAD_DIR` and `INCOMPLETE_DIR` to sibling folders** (for a folder watcher such as FileBot), mount their parent at `/data`. If they're named `download` and `incomplete` you can drop both variables. Otherwise keep them; Docker no longer creates an unused `/download` volume.
+- **Tags** are now `4`, `4.x`, `4.x.y` and `latest`. `:3` keeps working but gets no further updates.
 
 ## Upgrading from v2
 

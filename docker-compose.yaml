@@ -4,14 +4,10 @@ services:
     container_name: putio-downloader
     env_file:
       - .env
-    environment:
-      DOWNLOAD_DIR: /download
-      # With a folder watcher (e.g. FileBot), stage downloads outside the
-      # watched folder: mount ./data:/data instead and set
-      # DOWNLOAD_DIR: /data/download and INCOMPLETE_DIR: /data/incomplete
     volumes:
-      # The host directory must be writable by UID 1000.
-      - ./download:/download
+      # Finished downloads land in ./data/download, partial files in
+      # ./data/incomplete. The host directory must be writable by UID 1000.
+      - ./data:/data
     ports:
       - 127.0.0.1:3000:3000
     restart: unless-stopped
