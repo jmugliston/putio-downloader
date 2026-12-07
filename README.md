@@ -12,7 +12,7 @@
 
 A small service that receives file callbacks (webhooks) from [put.io](https://put.io) and downloads the finished transfers to a local directory. It can also check put.io on a schedule.
 
-Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into a staging directory (`INCOMPLETE_DIR`, by default `DOWNLOAD_DIR/.incomplete`) and moved into `DOWNLOAD_DIR` in one atomic step once it is complete, so other tools never see partial files.
+Callbacks can arrive at any time, but downloads are queued and fetched one at a time. Each item is downloaded into a staging directory (`INCOMPLETE_DIR`, by default `DOWNLOAD_DIR/.incomplete`, or `/data/incomplete` in Docker) and moved into `DOWNLOAD_DIR` in one atomic step once it is complete, so other tools never see partial files.
 
 A failed download is retried with backoff (30 s, 2 min, 8 min by default), resuming partly downloaded files rather than starting again. Each file's size and CRC32 checksum are checked against put.io before the item is moved into place, so a truncated or corrupted download is never treated as finished; a file that fails the check is downloaded again.
 
