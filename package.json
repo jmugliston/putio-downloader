@@ -1,6 +1,6 @@
 {
   "name": "putio-downloader",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "description": "Receives put.io callbacks and downloads finished transfers to a local directory.",
   "type": "module",
   "private": true,
