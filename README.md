@@ -110,7 +110,7 @@ docker run -d --name putio-downloader \
   ghcr.io/jmugliston/putio-downloader:4
 ```
 
-Images used to be published to Docker Hub as `atheius/putio-downloader`. That image is no longer updated, so switch to the one above.
+The same image is also published to Docker Hub as `atheius/putio-downloader`.
 
 Or build and run with Docker Compose:
 
