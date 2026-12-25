@@ -6,7 +6,7 @@
 
 <div align="center">
 
-![build](https://github.com/jmugliston/putio-downloader/actions/workflows/ci.yml/badge.svg) ![docker](https://img.shields.io/docker/v/atheius/putio-downloader) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+![build](https://github.com/jmugliston/putio-downloader/actions/workflows/ci.yml/badge.svg) [![release](https://img.shields.io/github/v/release/jmugliston/putio-downloader)](https://github.com/jmugliston/putio-downloader/pkgs/container/putio-downloader) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 </div>
 
@@ -107,8 +107,10 @@ docker run -d --name putio-downloader \
   --volume "$PWD/data:/data" \
   -p 3000:3000 \
   --restart unless-stopped \
-  atheius/putio-downloader:4
+  ghcr.io/jmugliston/putio-downloader:4
 ```
+
+Images used to be published to Docker Hub as `atheius/putio-downloader`. That image is no longer updated, so switch to the one above.
 
 Or build and run with Docker Compose:
 
@@ -140,7 +142,7 @@ v4 changes only the Docker image. The app and its settings are unchanged, and no
 
   ```sh
   mkdir -p data && mv download data/download
-  docker run ... --volume "$PWD/data:/data" ... atheius/putio-downloader:4
+  docker run ... --volume "$PWD/data:/data" ... ghcr.io/jmugliston/putio-downloader:4
   ```
 
 - **If you set `DOWNLOAD_DIR` and `INCOMPLETE_DIR` to sibling folders** (for a folder watcher such as FileBot), mount their parent at `/data`. If they're named `download` and `incomplete` you can drop both variables. Otherwise keep them; Docker no longer creates an unused `/download` volume.
