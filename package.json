@@ -20,14 +20,14 @@
   "author": "James Mugliston",
   "license": "MIT",
   "dependencies": {
-    "croner": "^11.2.0",
+    "croner": "^11.2.1",
     "fastify": "^5.12.10"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@semantic-release/git": "^11.0.1",
     "@types/node": "^26.6.12",
-    "conventional-changelog-conventionalcommits": "^10.4.1",
+    "conventional-changelog-conventionalcommits": "^10.4.3",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "prettier": "^3.10.3",
